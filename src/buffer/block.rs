@@ -1,12 +1,10 @@
 use std::{
-    collections::HashMap,
-    cmp,
+    cmp, collections::BTreeMap, io::{self, ErrorKind, Read},
 };
 
 type BlockId = usize;
 
-const BLOCK_SIZE: usize = 16 * 1024;
-const BLOCK_MIN_NLINES: usize = 1024;
+pub const BLOCK_SIZE: usize = 16 * 1024;
 const DEFAULT_CACHE_CAPACITY: usize = 64;
 
 #[derive(Debug)]
@@ -35,6 +33,7 @@ impl Block {
     pub fn data(&self) -> &[u8] {
         &self.data[..self.size]
     }
+
 
     pub fn offset(&self) -> usize {
         self.id * BLOCK_SIZE
@@ -66,7 +65,51 @@ impl Block {
         self.nlines += 1;
         (remaining < bytes.len()).then_some(&bytes[bytes_to_append..])
     }
+
+    /// Appends at most n bytes to the block.
+    fn append_from(&mut self, reader: &mut impl Read, n: usize) 
+    -> io::Result<(AppendFromResult, usize)> {
+        if self.size > 0 && self.data[self.size - 1] == b'\n' {
+            self.nlines -= 1;
+        }
+
+        let remaining = BLOCK_SIZE - self.size;
+        let bytes_to_append = cmp::min(remaining, n);
+
+        let mut nbytes = 0;
+        let mut is_eof = false;
+        while nbytes < bytes_to_append {
+            nbytes += match reader.read(&mut self.data[self.size..]) {
+                Ok(0) => {
+                    is_eof = true;
+                    break;
+                }, // EOF
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+        }
+        self.size += nbytes;
+
+        self.nlines += self.data[self.size - nbytes..self.size]
+            .iter()
+            .filter(|c| **c == b'\n')
+            .count() + 1;
+
+        Ok(
+            (if is_eof {AppendFromResult::Eof} 
+            else {AppendFromResult::Success},
+            nbytes)
+        )
+    }
 }
+
+#[derive(Debug)]
+enum AppendFromResult {
+    Success,
+    Eof,
+}
+
 
 const fn offset_to_id(offset: usize) -> BlockId {
     offset / BLOCK_SIZE
@@ -75,7 +118,7 @@ const fn offset_to_id(offset: usize) -> BlockId {
 /// LRU block cache
 #[derive(Debug)]
 pub struct BlockCache {
-    blocks: HashMap<BlockId, Block>,
+    blocks: BTreeMap<BlockId, Block>,
     head: Option<BlockId>,              // MRU
     tail: Option<BlockId>,              // LRU
     capacity: Option<usize>,
@@ -88,11 +131,16 @@ impl BlockCache {
 
     pub fn with_capacity(capacity: Option<usize>) -> Self {
         Self {
-            blocks: HashMap::new(),
+            blocks: BTreeMap::new(),
             head: None,
             tail: None,
             capacity,
         }
+    }
+
+    /// Returns how many bytes can append to this cache.
+    pub fn capacity_bytes(&self) -> Option<usize> {
+        self.capacity.map(|cap| cap * BLOCK_SIZE)
     }
 
     pub fn require(&mut self, offset: usize) -> &mut Block {
@@ -101,6 +149,57 @@ impl BlockCache {
             self.put(id);
         }
         self.get_without_update(id)
+    }
+
+    pub fn last(&mut self) -> Option<&mut Block> {
+        self.blocks.last_entry().map(|entry| entry.into_mut())
+    }
+
+    /// Appends the bytes to the last Block.
+    ///
+    /// Creates new blocks as needed when the last block becomes full.
+    pub fn append(&mut self, mut bytes: &[u8]) {
+        loop {
+            let (remaining_bytes, new_id) = match self.last() {
+                Some(block) => (block.append(bytes), block.id + 1),
+                None => (Some(bytes), 0)
+            };
+
+            if let Some(remaining_bytes) = remaining_bytes {
+                self.put(new_id);
+                bytes = remaining_bytes;
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn append_from(
+        &mut self,
+        reader: &mut impl Read,
+        n: usize
+    ) -> io::Result<usize> {
+        let mut nbytes: usize = 0;
+
+        if self.last().is_none() {
+            self.put(0);
+        }
+        
+        while nbytes < n {
+            let block = self.last().unwrap();
+            let id = block.id;
+            let (result, bytes) = block.append_from(reader, n)?;
+
+            nbytes += bytes;
+
+            match result {
+                AppendFromResult::Success if bytes < n => self.put(id + 1),
+                AppendFromResult::Eof => return Ok(nbytes),
+                _ => ()
+            }
+        }
+
+        Ok(nbytes)
     }
 
     fn contains(&self, id: BlockId) -> bool {
@@ -188,7 +287,7 @@ impl BlockCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::assert_matches;
+    use std::{assert_matches, io::Cursor};
 
     #[test]
     fn block_append() {
@@ -197,10 +296,12 @@ mod tests {
 
         let mut block = Block::new(0);
 
-        block.append(first);
+        let result = block.append(first);
+        assert_matches!(result, None);
         assert_eq!(block.nlines, 3);
 
-        block.append(second);
+        let result = block.append(second);
+        assert_matches!(result, None);
         assert_eq!(block.nlines, 4);
 
         assert_eq!(block.size, first.len() + second.len());
@@ -217,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn block_append_returns_bytes_cannot_appended() {
+    fn block_append_returns_when_full() {
         let bytes = b"first line\nsecond line\nthird line";
 
         let mut block = Block::new(0);
@@ -227,6 +328,72 @@ mod tests {
         assert_eq!(block.nlines, 1);
         assert_matches!(remaining_bytes, Some(_));
         assert_eq!(remaining_bytes.unwrap(), &bytes[5..])
+    }
+
+    #[test]
+    fn block_append_from() -> io::Result<()>{
+        let first = b"first line\nsecond line\nthird line";
+        let second = b"fourth line";
+
+        let mut block = Block::new(0);
+
+        let mut reader = Cursor::new(first);
+        let (result, bytes) = block.append_from(&mut reader, first.len())?;
+        assert_matches!(result, AppendFromResult::Success);
+        assert_eq!(bytes, first.len());
+        assert_eq!(block.nlines, 3);
+
+        let mut reader = Cursor::new(second);
+        let (result, bytes) = block.append_from(&mut reader, second.len())?;
+        assert_matches!(result, AppendFromResult::Success);
+        assert_eq!(bytes, second.len());
+        assert_eq!(block.nlines, 4);
+
+        assert_eq!(block.size, first.len() + second.len());
+
+        let mut i = 0;
+        first.iter().for_each(|c| {
+            assert_eq!(block.data[i], *c);
+            i += 1;
+        });
+        second.iter().for_each(|c| {
+            assert_eq!(block.data[i], *c);
+            i += 1;
+        });
+
+        Ok(())
+    }
+
+    #[test]
+    fn block_append_from_returns_when_full() -> io::Result<()> {
+        let str = b"first line\nsecond line\nthird line";
+
+        let mut block = Block::new(0);
+        block.size = BLOCK_SIZE - 5;
+
+        let mut reader = Cursor::new(str);
+        let (result, bytes) = block.append_from(&mut reader, str.len())?;
+        assert_matches!(result, AppendFromResult::Success);
+        assert_eq!(block.nlines, 1);
+        assert_eq!(bytes, 5);
+
+        Ok(())
+    }
+
+    #[test]
+    fn block_append_from_returns_when_eof() -> io::Result<()> {
+        let str = b"hello, world";
+
+        let mut block = Block::new(0);
+
+        let mut reader = Cursor::new(str);
+        reader.set_position(str.len() as u64 - 5);
+        let (result, bytes) = block.append_from(&mut reader, str.len())?;
+        assert_matches!(result, AppendFromResult::Eof);
+        assert_eq!(block.nlines, 1);
+        assert_eq!(bytes, 5);
+
+        Ok(())
     }
 
     fn cache() -> BlockCache {
@@ -329,4 +496,38 @@ mod tests {
         assert_matches!(block.prev, None);
         assert_matches!(block.next, Some(2));
     }
+
+    #[test]
+    fn cache_append() -> io::Result<()> {
+        let str = b"lorem ipsum";
+        let mut cache = BlockCache::new();
+
+        cache.put(0);
+        cache.get(0).size = BLOCK_SIZE - 5;
+
+        cache.append(str);
+
+        let block = cache.get(0);
+        assert_eq!(&block.data[BLOCK_SIZE - 5..], &str[..5]);
+
+        let block = cache.get(1);
+        assert_eq!(
+            &block.data[..block.size],
+            &str[5..]
+        );
+
+        let old_size = block.size;
+        let mut reader = Cursor::new(str);
+        let bytes = cache.append_from(&mut reader, str.len())?;
+        assert_eq!(bytes, str.len());
+
+        let block = cache.get(1);
+        assert_eq!(
+            &block.data[old_size..block.size],
+            str
+        );
+
+        Ok(())
+    }
+
 }

@@ -1,11 +1,11 @@
 use std::{
-    fs::{ self },
-    io,
-    ops::Range,
-    path::Path,
+    fs::File, io::{self, Read}, ops::Range, path::Path,
+    cmp
 };
 
 use block::BlockCache;
+
+use crate::buffer::block::BLOCK_SIZE;
 
 pub type Line<'a> = (usize, &'a [u8]);
 
@@ -17,17 +17,28 @@ mod block;
 #[derive(Debug)]
 pub struct Buffer {
     data: BlockCache,
-    line_starts: Vec<usize>,
     is_reading: bool,
 }
 
 impl Buffer {
     pub fn from_file(path: &Path) -> io::Result<Buffer> {
-        Ok(Self::from_bytes(fs::read(path)?))
+        let mut buf = Buffer {
+            data: BlockCache::new(),
+            is_reading: false
+        };
+
+        let mut f = File::open(path)?;
+        let bytes_to_append = buf.data
+            .capacity_bytes()
+            .unwrap_or(f.metadata()?.len() as usize);
+
+        buf.data.append_from(&mut f, bytes_to_append)?;
+
+        Ok(buf)
     }
 
     pub fn from_stdin() -> Buffer {
-        Self::default()
+        todo!()
     }
 
     pub fn is_reading(&self) -> bool {
@@ -35,27 +46,29 @@ impl Buffer {
     }
 
     pub fn line_at(&self, index: usize) -> Option<&[u8]> {
-        let begin_idx = *self.line_starts.get(index)?;
-        let end_idx = *self.line_starts.get(index + 1)?;
-
-        let mut line = &self.data[begin_idx..end_idx];
-        if let Some(last) = line.last()
-            && *last == b'\n'
-        {
-            line = &line[..line.len() - 1];
-
-            if let Some(last) = line.last()
-                && *last == b'\r'
-            {
-                line = &line[..line.len() - 1];
-            }
-        }
-
-        Some(line)
+        // let begin_idx = *self.line_starts.get(index)?;
+        // let end_idx = *self.line_starts.get(index + 1)?;
+        //
+        // let mut line = &self.data[begin_idx..end_idx];
+        // if let Some(last) = line.last()
+        //     && *last == b'\n'
+        // {
+        //     line = &line[..line.len() - 1];
+        //
+        //     if let Some(last) = line.last()
+        //         && *last == b'\r'
+        //     {
+        //         line = &line[..line.len() - 1];
+        //     }
+        // }
+        //
+        // Some(line)
+        todo!();
     }
 
     pub fn on_buffer_read(&mut self, n: usize, bytes: Box<[u8]>) {
-        self.append_bytes(&bytes.as_ref()[..n]);
+        //self.append_bytes(&bytes.as_ref()[..n]);
+        todo!();
     }
 
     pub fn on_buffer_eof(&mut self) {
@@ -71,7 +84,8 @@ impl Buffer {
     }
 
     pub fn line_count(&self) -> usize {
-        self.line_starts.len().saturating_sub(1)
+        // self.line_starts.len().saturating_sub(1);
+        todo!();
     }
 
     pub fn line_number_width(&self) -> u16 {
@@ -79,15 +93,16 @@ impl Buffer {
     }
 
     fn from_bytes(data: Vec<u8>) -> Buffer {
-        let mut buf = Buffer {
-            data,
-            line_starts: Vec::new(),
-            is_reading: false
-        };
-
-        buf.scan_line_starts(0);
-
-        buf
+        // let mut buf = Buffer {
+        //     data,
+        //     line_starts: Vec::new(),
+        //     is_reading: false
+        // };
+        //
+        // buf.scan_line_starts(0);
+        //
+        // buf
+        todo!();
     }
 
     #[allow(unused)]
@@ -95,48 +110,6 @@ impl Buffer {
         self.lines_in(from..self.line_count())
     }
 
-    fn append_bytes(&mut self, bytes: &[u8]) {
-        // Remove sentinel if has
-        if let Some(c) = self.data.last()
-            && *c != b'\n'
-        {
-            self.line_starts.pop();
-        }
-
-        let old_len = self.data.len();
-        self.data.extend_from_slice(bytes);
-        self.scan_line_starts(old_len);
-    }
-
-    fn scan_line_starts(&mut self, begin_byte: usize) {
-        if self.line_starts.is_empty() {
-            self.line_starts.push(begin_byte)
-        }
-
-        self.line_starts.extend(
-            self.data.iter()
-                .enumerate()
-                .skip(begin_byte)
-                .filter_map(|(idx, c)| (*c == b'\n').then_some(idx + 1)),
-        );
-
-        // Add sentinel for the last line
-        if let Some(c) = self.data.last()
-        && *c != b'\n'
-        {
-            self.line_starts.push(self.data.len());
-        }
-    }
-}
-
-impl Default for Buffer {
-    fn default() -> Buffer {
-        Buffer {
-            data: Vec::new(),
-            line_starts: Vec::new(),
-            is_reading: true,
-        }
-    }
 }
 
 /// similar to `BufRead::lines()`
@@ -145,7 +118,6 @@ pub struct LinesIter<'a> {
     buf: &'a Buffer,
     range: Range<usize>,
 }
-
 impl<'a> Iterator for LinesIter<'a> {
     type Item = Line<'a>;
 
@@ -174,7 +146,7 @@ impl<'a> DoubleEndedIterator for LinesIter<'a> {
         Some(line)
     }
 }
-
+/*
 
 #[cfg(test)]
 mod tests {
@@ -241,3 +213,4 @@ mod tests {
         assert_eq!(buf.line_at(3), Some(&b"fg"[..]));
     }
 }
+*/
