@@ -5,40 +5,55 @@ use std::{
 
 use block::BlockCache;
 
-use crate::buffer::block::BLOCK_SIZE;
-
 pub type Line<'a> = (usize, &'a [u8]);
 
 pub const BYTES_PER_READ: usize = 512;
 
 mod block;
 
+#[derive(Debug)]
+enum Source {
+    File(File),
+    Stdin
+}
 
 #[derive(Debug)]
 pub struct Buffer {
     data: BlockCache,
+    source: Source,
+    end_offset: usize,
     is_reading: bool,
 }
 
 impl Buffer {
     pub fn from_file(path: &Path) -> io::Result<Buffer> {
-        let mut buf = Buffer {
-            data: BlockCache::new(),
-            is_reading: false
-        };
-
         let mut f = File::open(path)?;
-        let bytes_to_append = buf.data
-            .capacity_bytes()
-            .unwrap_or(f.metadata()?.len() as usize);
+        let mut data = BlockCache::new();
 
-        buf.data.append_from(&mut f, bytes_to_append)?;
+        let bytes_to_append = data.capacity_bytes().unwrap();
 
-        Ok(buf)
+        data.append_from(&mut f, bytes_to_append)?;
+
+        let end_offset = data
+            .last()
+            .map(|last| last.offset() + last.len())
+            .unwrap_or(0);
+
+        Ok(Buffer {
+            data,
+            source: Source::File(f),
+            end_offset,
+            is_reading: false,
+        })
     }
 
     pub fn from_stdin() -> Buffer {
-        todo!()
+        Buffer {
+            data: BlockCache::with_capacity(None),
+            source: Source::Stdin,
+            end_offset: 0,
+            is_reading: true
+        }
     }
 
     pub fn is_reading(&self) -> bool {
@@ -67,8 +82,7 @@ impl Buffer {
     }
 
     pub fn on_buffer_read(&mut self, n: usize, bytes: Box<[u8]>) {
-        //self.append_bytes(&bytes.as_ref()[..n]);
-        todo!();
+        self.append(&bytes.as_ref()[..n]);
     }
 
     pub fn on_buffer_eof(&mut self) {
@@ -92,22 +106,28 @@ impl Buffer {
         (self.line_count().checked_ilog10().unwrap_or(0) + 1) as u16
     }
 
-    fn from_bytes(data: Vec<u8>) -> Buffer {
-        // let mut buf = Buffer {
-        //     data,
-        //     line_starts: Vec::new(),
-        //     is_reading: false
-        // };
-        //
-        // buf.scan_line_starts(0);
-        //
-        // buf
-        todo!();
+    fn require(&mut self, offset: usize) {
+        
     }
 
-    #[allow(unused)]
-    fn lines_from<'a>(&'a self, from: usize) -> LinesIter<'a> {
-        self.lines_in(from..self.line_count())
+
+    /// Appends the bytes to the last Block.
+    ///
+    /// Creates new blocks as needed when the last block becomes full.
+    fn append(&mut self, mut bytes: &[u8]) {
+        loop {
+            let (remaining_bytes, new_id) = match self.data.last() {
+                Some(block) => (block.append(bytes), block.id() + 1),
+                None => (Some(bytes), 0)
+            };
+
+            if let Some(remaining_bytes) = remaining_bytes {
+                self.data.put(new_id);
+                bytes = remaining_bytes;
+            } else {
+                break;
+            }
+        }
     }
 
 }
