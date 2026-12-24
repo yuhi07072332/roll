@@ -16,7 +16,7 @@ use crossterm::{
 
 use input::{Key, SpecialKey::*};
 use screen::Screen;
-use search::{SearchDirection, SearchState};
+use search::{Direction, SearchState};
 use terminal::{ScreenSize, TerminalGuard};
 use buffer::{
     BYTES_PER_READ, Buffer, 
@@ -67,7 +67,7 @@ enum Mode {
 }
 
 enum InputAction {
-    Search(SearchDirection),
+    Search(Direction),
 }
 
 enum InputResult {
@@ -349,7 +349,7 @@ fn handle_normal_input(
             Key::Char('/') => {
                 return Mode::Input(
                     InputBox::new(InputAction::Search(
-                        SearchDirection::Forward,
+                        Direction::Forward,
                     ))
                     .prefix(String::from("/")),
                 );
@@ -358,7 +358,7 @@ fn handle_normal_input(
             Key::Char('?') => {
                 return Mode::Input(
                     InputBox::new(InputAction::Search(
-                        SearchDirection::Backward,
+                        Direction::Backward,
                     ))
                     .prefix(String::from("?")),
                 );

@@ -3,11 +3,11 @@ use std::{
     fmt::Display,
 };
 
-use crossterm::style::Color;
+use crossterm::style::{Color, Stylize};
 
 use roll::log;
 
-pub fn print_error(message: impl std::fmt::Display) {
+pub fn print_error(message: impl Display) {
     eprintln!("{} {message}", "error:".with(Color::Red).bold());
 }
 

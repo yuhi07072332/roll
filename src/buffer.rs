@@ -5,9 +5,11 @@ use std::{
 };
 
 use block::{Block, BlockCache, BlockId, BlockIndex::{self, *}, Chunks};
-use line_window::{LineIndex, LineWindow, Requirement};
+use line_window::{LineWindow, Requirement};
 
 use crate::util::RangeExt;
+
+pub use line_window::LineIndex;
 
 pub const BYTES_PER_READ: usize = 512;
 
@@ -216,7 +218,7 @@ impl Buffer {
     }
 }
 
-struct Lines<'a> {
+pub struct Lines<'a> {
     buffer: &'a Buffer,
     current: LineIndex,
     current_back: LineIndex,

@@ -342,7 +342,7 @@ impl<'a> Iterator for Chunks<'a> {
             return Some(chunk);
         }
 
-        let chunk = &block.data()[local_offset..self.end];
+        let chunk = &block.data()[local_offset..self.end - block.offset()];
         self.curr_offset = self.end;
         Some(chunk)
     }
@@ -590,11 +590,11 @@ mod tests {
         let mut cache = BlockCache::default();
 
         let begin = BLOCK_SIZE - 10;
-        let block = cache.get_untouched_mut(0);
+        let block = cache.put(Id(0));
         block.fill(begin);
         let remaining = block.append(str).unwrap();
 
-        let block = cache.get_untouched_mut(1);
+        let block = cache.put(Id(1));
         block.append(remaining);
 
         let chunks = cache.chunks(begin, begin + str.len())
@@ -602,8 +602,8 @@ mod tests {
             .collect::<Vec<_>>();
 
         assert_eq!(chunks.len(), 2);
-        assert_eq!(chunks[0], &str[..=10]);
-        assert_eq!(chunks[1], &str[11..]);
+        assert_eq!(chunks[0], &str[..10]);
+        assert_eq!(chunks[1], &str[10..]);
 
         let chunks = cache.chunks(begin, begin + 6)
             .unwrap()
@@ -616,7 +616,7 @@ mod tests {
             .unwrap()
             .collect::<Vec<_>>();
 
-        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks.len(), 1);
         assert_eq!(chunks[0], &str[11..]);
 
     }

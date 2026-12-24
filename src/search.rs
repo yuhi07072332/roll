@@ -5,15 +5,15 @@ use std::{
     str::Utf8Error,
 };
 
-use crate::buffer::{Buffer, LinesIter};
+use crate::buffer::{Buffer, Lines, LineIndex};
 
 use regex::{Error as RegexError, Regex};
 
-use SearchDirection::*;
+use Direction::*;
 
 const MAX_LINES_PER_SEARCH: usize = 512;
 
-pub enum SearchDirection {
+pub enum Direction {
     Forward,
     Backward,
 }
@@ -23,7 +23,7 @@ pub type MatchLine = Vec<Range<usize>>;
 pub struct SearchState {
     pattern: String,
     regex: Regex,
-    direction: SearchDirection,
+    direction: Direction,
     match_lines: BTreeMap<usize, MatchLine>,
     coverage: ScanCoverage,
 }
@@ -31,7 +31,7 @@ pub struct SearchState {
 impl SearchState {
     pub fn new(
         pattern: String,
-        direction: SearchDirection,
+        direction: Direction,
     ) -> Result<SearchState, RegexError> {
         let regex = Regex::new(&pattern)?;
         Ok(SearchState {
@@ -48,7 +48,7 @@ impl SearchState {
     }
 
     pub fn is_done(&self, buffer: &Buffer) -> bool {
-        self.coverage.is_full(buffer.line_count())
+        todo!()
     }
 
     pub fn match_at(&self, line_number: usize) -> Option<&MatchLine> {
@@ -84,31 +84,32 @@ impl SearchState {
         line_number: usize,
         buffer: &Buffer,
     ) -> Result<(), Utf8Error> {
-        let (range, wrapped_range) = match self.direction {
-            Forward => {
-                let end = line_number + MAX_LINES_PER_SEARCH;
-                (
-                    line_number..end,
-                    (end > buffer.line_count())
-                        .then_some(0..end % buffer.line_count()),
-                )
-            }
-            Backward => (
-                line_number.saturating_sub(MAX_LINES_PER_SEARCH) + 1
-                    ..line_number + 1,
-                (MAX_LINES_PER_SEARCH > line_number).then_some(
-                    buffer.line_count().saturating_sub(MAX_LINES_PER_SEARCH)
-                        ..buffer.line_count(),
-                ),
-            ),
-        };
-
-        self.search_in(range, buffer)?;
-        if let Some(wrapped) = wrapped_range {
-            self.search_in(wrapped, buffer)?;
-        }
-
-        Ok(())
+        todo!()
+        // let (range, wrapped_range) = match self.direction {
+        //     Forward => {
+        //         let end = line_number + MAX_LINES_PER_SEARCH;
+        //         (
+        //             line_number..end,
+        //             (end > buffer.line_count())
+        //                 .then_some(0..end % buffer.line_count()),
+        //         )
+        //     }
+        //     Backward => (
+        //         line_number.saturating_sub(MAX_LINES_PER_SEARCH) + 1
+        //             ..line_number + 1,
+        //         (MAX_LINES_PER_SEARCH > line_number).then_some(
+        //             buffer.line_count().saturating_sub(MAX_LINES_PER_SEARCH)
+        //                 ..buffer.line_count(),
+        //         ),
+        //     ),
+        // };
+        //
+        // self.search_in(range, buffer)?;
+        // if let Some(wrapped) = wrapped_range {
+        //     self.search_in(wrapped, buffer)?;
+        // }
+        //
+        // Ok(())
     }
 
     pub fn search_in(
@@ -116,21 +117,22 @@ impl SearchState {
         line_range: Range<usize>,
         buffer: &Buffer,
     ) -> Result<(), Utf8Error> {
-        let mut line = line_range.start;
-        while line < line_range.end
-            && let Some(uncovered) =
-                self.coverage.first_uncovered(line..line_range.end)
-        {
-            search_in(
-                &self.regex,
-                buffer.lines_in(uncovered.clone()),
-                &mut self.match_lines,
-            )?;
-            line = uncovered.end;
-        }
-
-        self.coverage.add(line_range.clone());
-        Ok(())
+        todo!()
+        // let mut line = line_range.start;
+        // while line < line_range.end
+        //     && let Some(uncovered) =
+        //         self.coverage.first_uncovered(line..line_range.end)
+        // {
+        //     search_in(
+        //         &self.regex,
+        //         buffer.lines_in(uncovered.clone()),
+        //         &mut self.match_lines,
+        //     )?;
+        //     line = uncovered.end;
+        // }
+        //
+        // self.coverage.add(line_range.clone());
+        // Ok(())
     }
 
     fn next_match(&self, line_number: usize) -> Option<(&usize, &MatchLine)> {
@@ -153,11 +155,11 @@ impl SearchState {
 
 fn search_in<'a>(
     re: &Regex,
-    lines: LinesIter<'a>,
+    lines: Lines<'a>,
     out: &mut BTreeMap<usize, MatchLine>,
 ) -> Result<(), Utf8Error> {
     for (n, text) in lines {
-        let text = std::str::from_utf8(text)?;
+        let text = std::str::from_utf8(text.as_ref())?;
         re.find_iter(text)
             .for_each(|m| out.entry(n).or_default().push(m.range()));
     }
