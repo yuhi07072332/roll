@@ -34,6 +34,7 @@ mod screen;
 mod search;
 mod terminal;
 mod view;
+mod util;
 
 #[derive(Parser, Debug)]
 #[command(name = "roll")]

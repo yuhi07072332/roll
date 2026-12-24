@@ -1,21 +1,44 @@
 use std::{
-    cmp, collections::BTreeMap, io::{self, ErrorKind, Read, Write},
+    cmp, collections::BTreeMap, io::{self, ErrorKind, Read},
+    ops::Index,
 };
 
 use arrayvec::ArrayVec;
+use BlockIndex::*;
 
-type BlockId = usize;
+pub(super) type BlockId = usize;
 
 const BLOCK_SIZE: usize = 16 * 1024;
 const DEFAULT_CACHE_CAPACITY: usize = 64;
 
+#[derive(Clone, Copy)]
+pub(super) enum BlockIndex {
+    Id(BlockId),
+    Offset(usize)
+}
+
+impl BlockIndex {
+    fn id(&self) -> BlockId {
+        match *self {
+            Id(id) => id,
+            Offset(offset) => offset / BLOCK_SIZE
+        }
+    }
+}
+
 #[derive(Debug)]
-pub struct Block {
+pub(super) struct Block {
     id: BlockId,
     data: ArrayVec<u8, BLOCK_SIZE>,
 
     prev: Option<BlockId>,
     next: Option<BlockId>,
+}
+
+#[derive(Debug)]
+enum AppendFromResult {
+    Success,
+    Eof,
 }
 
 impl Block {
@@ -29,9 +52,9 @@ impl Block {
     }
 
     pub fn id(&self) -> usize { self.id }
-    pub fn data(&self) -> &[u8] { &self.data }
     pub fn len(&self) -> usize { self.data.len() }
     pub fn offset(&self) -> usize { self.id * BLOCK_SIZE }
+    pub fn data(&self) -> &[u8] { &self.data }
 
     pub fn is_full(&self) -> bool { self.data.is_full() }
 
@@ -43,6 +66,14 @@ impl Block {
         let bytes_to_append = cmp::min(avaliable, bytes.len());
         self.data.try_extend_from_slice(&bytes[..bytes_to_append]).unwrap();
         (avaliable < bytes.len()).then_some(&bytes[bytes_to_append..])
+    }
+
+    /// Reads bytes from reader and replaces the Block's content.
+    pub fn write_from(&mut self, reader: &mut impl Read)
+        -> io::Result<usize> {
+        self.data.clear();
+        self.append_from(reader, BLOCK_SIZE)
+            .map(|(_, n)| n)
     }
 
     /// Reads bytes from reader, appends at most n bytes to the block.
@@ -69,20 +100,16 @@ impl Block {
     }
 }
 
-#[derive(Debug)]
-enum AppendFromResult {
-    Success,
-    Eof,
-}
-
-
-const fn offset_to_id(offset: usize) -> BlockId {
-    offset / BLOCK_SIZE
+impl Index<usize> for Block {
+    type Output = u8;
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.data[index]
+    }
 }
 
 /// LRU block cache
 #[derive(Debug)]
-pub struct BlockCache {
+pub(super) struct BlockCache {
     blocks: BTreeMap<BlockId, Block>,
     head: Option<BlockId>,              // MRU
     tail: Option<BlockId>,              // LRU
@@ -90,16 +117,17 @@ pub struct BlockCache {
 }
 
 impl BlockCache {
-    pub fn new() -> Self {
-        Self::with_capacity(Some(DEFAULT_CACHE_CAPACITY))
+    pub fn with_no_limit() -> Self {
+        Self {
+            capacity: None,
+            ..Default::default()
+        }
     }
 
-    pub fn with_capacity(capacity: Option<usize>) -> Self {
+    pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            blocks: BTreeMap::new(),
-            head: None,
-            tail: None,
-            capacity,
+            capacity: Some(capacity),
+            ..Default::default()
         }
     }
 
@@ -108,16 +136,25 @@ impl BlockCache {
         self.capacity.map(|cap| cap * BLOCK_SIZE)
     }
 
+    pub fn contains(&self, index: BlockIndex) -> bool {
+        let id = index.id();
+        self.blocks.contains_key(&id)
+    }
+
+    pub fn chunks<'a>(&'a self, start: usize, end: usize) -> Option<Chunks<'a>> {
+        Chunks::new(self, start, end)
+    }
+
+    pub fn try_get_untouched(&self, index: BlockIndex) -> Option<&Block> {
+        self.blocks.get(&index.id())
+    }
+
     pub fn last(&mut self) -> Option<&mut Block> {
         self.blocks.last_entry().map(|entry| entry.into_mut())
     }
 
-    pub fn contains(&self, id: BlockId) -> bool {
-        self.blocks.contains_key(&id)
-    }
-
-    pub fn get(&mut self, offset: usize) -> Option<&mut Block> {
-        let id = offset_to_id(offset);
+    pub fn try_get(&mut self, index: BlockIndex) -> Option<&Block> {
+        let id = index.id();
 
         let block = self.blocks.get_mut(&id)?;
         let head = self.head.unwrap();
@@ -129,27 +166,45 @@ impl BlockCache {
             block.next = Some(head);
             block.prev = None;
 
-            self.get_without_update(prev.unwrap()).next = next;
+            self.get_untouched_mut(prev.unwrap()).next = next;
 
             match next {
-                Some(id) => self.get_without_update(id).prev = prev,
+                Some(id) => self.get_untouched_mut(id).prev = prev,
                 None => self.tail = prev
             };
 
-            self.get_without_update(head).prev = Some(id);
+            self.get_untouched_mut(head).prev = Some(id);
             self.head = Some(id);
         }
 
-        Some(self.get_without_update(id))
+        Some(self.get_untouched(id))
     }
 
-    pub fn put(&mut self, id: BlockId) -> &mut Block {
+    pub fn put(&mut self, index: BlockIndex) -> &mut Block {
+        let id = index.id();
+
         if let Some(capacity) = self.capacity 
             && self.blocks.len() == capacity {
             self.remove(self.tail.unwrap());
         }
         self.push_front(id);
-        self.get_without_update(id)
+        self.get_untouched_mut(id)
+    }
+
+    pub fn append(&mut self, mut bytes: &[u8]) {
+        loop {
+            let (remaining_bytes, new_id) = match self.last() {
+                Some(block) => (block.append(bytes), block.id() + 1),
+                None => (Some(bytes), 0)
+            };
+
+            if let Some(remaining_bytes) = remaining_bytes {
+                self.put(Id(new_id));
+                bytes = remaining_bytes;
+            } else {
+                return;
+            }
+        }
     }
 
     pub fn append_from(
@@ -160,7 +215,7 @@ impl BlockCache {
         let mut nbytes: usize = 0;
 
         if self.last().is_none() {
-            self.put(0);
+            self.put(Id(0));
         }
         
         while nbytes < n {
@@ -173,7 +228,7 @@ impl BlockCache {
 
             match result {
                 AppendFromResult::Success if bytes < bytes_to_read && block.is_full() => {
-                    self.put(id + 1);
+                    self.put(Id(id + 1));
                 },
                 AppendFromResult::Eof => return Ok(nbytes),
                 _ => ()
@@ -183,8 +238,11 @@ impl BlockCache {
         Ok(nbytes)
     }
 
-    fn get_without_update(&mut self, id: BlockId) -> &mut Block {
-        debug_assert!(self.contains(id));
+    fn get_untouched(&self, id: BlockId) -> &Block {
+        self.blocks.get(&id).unwrap()
+    }
+
+    fn get_untouched_mut(&mut self, id: BlockId) -> &mut Block {
         self.blocks.get_mut(&id).unwrap()
     }
 
@@ -198,7 +256,7 @@ impl BlockCache {
 
         block.next = self.head;
         if let Some(head) = self.head {
-            self.get_without_update(head).prev = Some(id);
+            self.get_untouched_mut(head).prev = Some(id);
         }
 
         self.head = Some(id);
@@ -215,12 +273,12 @@ impl BlockCache {
         let (next, prev) = (block.next, block.prev);
 
         match prev {
-            Some(id) => self.get_without_update(id).next = next,
+            Some(id) => self.get_untouched_mut(id).next = next,
             None => self.head = next
         };
         
         match next {
-            Some(id) => self.get_without_update(id).prev = prev,
+            Some(id) => self.get_untouched_mut(id).prev = prev,
             None => self.tail = prev
         };
 
@@ -229,13 +287,74 @@ impl BlockCache {
 
 }
 
+impl Default for BlockCache {
+    fn default() -> Self {
+        Self {
+            blocks: BTreeMap::new(),
+            head: None,
+            tail: None,
+            capacity: Some(DEFAULT_CACHE_CAPACITY),
+        }
+    }
+}
+
+pub struct Chunks<'a> {
+    cache: &'a BlockCache,
+    end: usize,
+
+    curr_block: &'a Block,
+    curr_offset: usize,
+}
+
+impl<'a> Chunks<'a> {
+    fn new(cache: &'a BlockCache, start: usize, end: usize) -> Option<Self> {
+        let block = cache.try_get_untouched(Offset(start))?;
+
+        Some(Self {
+            cache,
+            end,
+            curr_block: block,
+            curr_offset: start,
+        })
+    }
+}
+
+impl<'a> Iterator for Chunks<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.curr_offset == self.end {
+            return None;
+        }
+
+        let block = self.curr_block;
+        let local_offset = self.curr_offset - block.offset();
+        if self.end > block.offset() + block.len() {
+            let chunk = &block.data()[local_offset..];
+            self.curr_block = match self.cache.try_get_untouched(Id(block.id() + 1)) {
+                Some(block) => block,
+                None => {
+                    self.curr_offset = self.end;
+                    return None;
+                }
+            };
+            self.curr_offset = self.curr_block.offset();
+            return Some(chunk);
+        }
+
+        let chunk = &block.data()[local_offset..self.end];
+        self.curr_offset = self.end;
+        Some(chunk)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{assert_matches, io::Cursor};
 
     impl Block {
-        fn fill_n(&mut self, n: usize) {
+        fn fill(&mut self, n: usize) {
             self.append(
                 std::iter::repeat_n(b'a', n)
                     .collect::<Vec<u8>>()
@@ -275,7 +394,7 @@ mod tests {
         let bytes = b"first line\nsecond line\nthird line";
 
         let mut block = Block::new(0);
-        block.fill_n(BLOCK_SIZE - 5);
+        block.fill(BLOCK_SIZE - 5);
         let remaining_bytes = block.append(bytes);
 
         assert_matches!(remaining_bytes, Some(_));
@@ -319,7 +438,7 @@ mod tests {
         let str = b"first line\nsecond line\nthird line";
 
         let mut block = Block::new(0);
-        block.fill_n(BLOCK_SIZE - 5);
+        block.fill(BLOCK_SIZE - 5);
 
         let mut reader = Cursor::new(str);
         let (result, bytes) = block.append_from(&mut reader, str.len())?;
@@ -345,7 +464,7 @@ mod tests {
     }
 
     fn cache() -> BlockCache {
-        let mut cache = BlockCache::with_capacity(Some(4));
+        let mut cache = BlockCache::with_capacity(4);
 
         cache.push_front(0);
         cache.push_front(1);
@@ -361,19 +480,19 @@ mod tests {
         assert_matches!(cache.head, Some(2));
         assert_matches!(cache.tail, Some(0));
 
-        let mut block = cache.get_without_update(cache.head.unwrap());
+        let mut block = cache.get_untouched_mut(cache.head.unwrap());
         let mut next = block.next;
         assert_eq!(block.id, 2);
         assert_matches!(block.prev, None);
         assert_matches!(block.next, Some(1));
 
-        block = cache.get_without_update(next.unwrap());
+        block = cache.get_untouched_mut(next.unwrap());
         next = block.next;
         assert_eq!(block.id, 1);
         assert_matches!(block.prev, Some(2));
         assert_matches!(block.next, Some(0));
 
-        block = cache.get_without_update(next.unwrap());
+        block = cache.get_untouched_mut(next.unwrap());
         assert_eq!(block.id, 0);
         assert_matches!(block.prev, Some(1));
         assert_matches!(block.next, None);
@@ -384,29 +503,29 @@ mod tests {
         let mut cache = cache();
 
         // 3 -> 2 -> 1 -> 0
-        cache.put(3);
+        cache.put(Id(3));
         assert_matches!(cache.head, Some(3));
         assert_matches!(cache.tail, Some(0));
 
-        let block = cache.get_without_update(cache.head.unwrap());
+        let block = cache.get_untouched_mut(cache.head.unwrap());
         assert_matches!(block.prev, None);
         assert_matches!(block.next, Some(2));
 
-        let block = cache.get_without_update(2);
+        let block = cache.get_untouched_mut(2);
         assert_matches!(block.prev, Some(3));
         assert_matches!(block.next, Some(1));
 
         // remove LRU
         // 4 -> 3 -> 2 -> 1
-        cache.put(4);
+        cache.put(Id(4));
         assert_matches!(cache.head, Some(4));
         assert_matches!(cache.tail, Some(1));
 
-        let block = cache.get_without_update(cache.head.unwrap());
+        let block = cache.get_untouched_mut(cache.head.unwrap());
         assert_matches!(block.prev, None);
         assert_matches!(block.next, Some(3));
 
-        let block = cache.get_without_update(1);
+        let block = cache.get_untouched_mut(1);
         assert_matches!(block.prev, Some(2));
         assert_matches!(block.next, None);
     }
@@ -416,17 +535,17 @@ mod tests {
         let mut cache = cache();
 
         // 1 -> 2 -> 0
-        let block = cache.get(BLOCK_SIZE).unwrap();
+        let block = cache.try_get(Id(1)).unwrap();
         assert_matches!(block.prev, None);
         assert_matches!(block.next, Some(2));
         assert_matches!(cache.head, Some(1));
         assert_matches!(cache.tail, Some(0));
 
-        let block = cache.get_without_update(2);
+        let block = cache.get_untouched_mut(2);
         assert_matches!(block.prev, Some(1));
         assert_matches!(block.next, Some(0));
 
-        let block = cache.get_without_update(0);
+        let block = cache.get_untouched_mut(0);
         assert_matches!(block.prev, Some(2));
         assert_matches!(block.next, None);
 
@@ -435,17 +554,17 @@ mod tests {
     #[test]
     fn cache_append() -> io::Result<()> {
         let str = b"lorem ipsum";
-        let mut cache = BlockCache::new();
+        let mut cache = BlockCache::default();
 
-        cache.put(0).fill_n(BLOCK_SIZE - 5);
+        cache.put(Id(0)).fill(BLOCK_SIZE - 5);
 
         let mut reader = Cursor::new(str);
         cache.append_from(&mut reader, str.len())?;
 
-        let block = cache.get_without_update(0);
+        let block = cache.get_untouched_mut(0);
         assert_eq!(&block.data[BLOCK_SIZE - 5..], &str[..5]);
 
-        let block = cache.get_without_update(1);
+        let block = cache.get_untouched_mut(1);
         assert_eq!(
             &block.data[..block.len()],
             &str[5..]
@@ -456,13 +575,50 @@ mod tests {
         let bytes = cache.append_from(&mut reader, str.len())?;
         assert_eq!(bytes, str.len());
 
-        let block = cache.get_without_update(1);
+        let block = cache.get_untouched_mut(1);
         assert_eq!(
             &block.data[old_size..block.len()],
             str
         );
 
         Ok(())
+    }
+
+    #[test]
+    fn chunks() {
+        let str = b"lorem ipsum dolor sit";
+        let mut cache = BlockCache::default();
+
+        let begin = BLOCK_SIZE - 10;
+        let block = cache.get_untouched_mut(0);
+        block.fill(begin);
+        let remaining = block.append(str).unwrap();
+
+        let block = cache.get_untouched_mut(1);
+        block.append(remaining);
+
+        let chunks = cache.chunks(begin, begin + str.len())
+            .unwrap()
+            .collect::<Vec<_>>();
+
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0], &str[..=10]);
+        assert_eq!(chunks[1], &str[11..]);
+
+        let chunks = cache.chunks(begin, begin + 6)
+            .unwrap()
+            .collect::<Vec<_>>();
+
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0], &str[..6]);
+
+        let chunks = cache.chunks(begin + 11, begin + str.len())
+            .unwrap()
+            .collect::<Vec<_>>();
+
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0], &str[11..]);
+
     }
 
 }

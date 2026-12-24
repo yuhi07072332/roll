@@ -1,8 +1,9 @@
 use std::{cmp, collections::VecDeque, ops::Range};
 
-use super::log::debug;
+use crate::log::debug;
+use crate::buffer::{Buffer, Line, LinesIter};
+use crate::util::RangeExt;
 
-use super::buffer::{Buffer, Line, LinesIter};
 use render::{DisplayLine};
 
 pub use render::RenderConfig;
@@ -283,36 +284,6 @@ fn desired_cache_range(
     start.saturating_sub(left_remaining)..end
 }
 
-trait RangeExt {
-    fn overlaps_left(&self, rhs: &Range<usize>) -> bool;
-    fn overlaps_right(&self, rhs: &Range<usize>) -> bool;
-    fn contains_range(&self, rhs: &Range<usize>) -> bool;
-}
-
-impl RangeExt for Range<usize> {
-    fn overlaps_left(&self, rhs: &Range<usize>) -> bool {
-        !self.is_empty()
-            && !rhs.is_empty()
-            && self.start >= rhs.start
-            && self.start < rhs.end
-            && self.end > rhs.end
-    }
-
-    fn overlaps_right(&self, rhs: &Range<usize>) -> bool {
-        !self.is_empty()
-            && !rhs.is_empty()
-            && self.end > rhs.start
-            && self.end <= rhs.end
-            && self.start < rhs.start
-    }
-
-    fn contains_range(&self, rhs: &Range<usize>) -> bool {
-        !self.is_empty()
-            && !rhs.is_empty()
-            && self.start <= rhs.start
-            && self.end >= rhs.end
-    }
-}
 
 #[cfg(test)]
 mod tests {
