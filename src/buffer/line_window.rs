@@ -12,6 +12,7 @@ pub type LineIndex = usize;
 pub(super) struct LineWindow {
     first_line: LineIndex,
     offsets: VecDeque<usize>,
+    max_index: usize,
 }
 
 pub(super) struct Requirement {
@@ -29,11 +30,16 @@ impl LineWindow {
         Self {
             first_line: 0,
             offsets,
+            max_index: 0,
         }
     }
     
     pub fn range(&self) -> Range<LineIndex> {
         Range::from(self.first_line..self.first_line + self.offsets.len())
+    }
+
+    pub fn max_index(&self) -> LineIndex {
+        self.max_index
     }
 
     pub fn first_index(&self) -> LineIndex {
@@ -62,10 +68,10 @@ impl LineWindow {
             front: (new_start < start).then_some(new_start),
             back: (end < new_end).then_some(new_end.saturating_sub(1)),
         }
-
     }
 
     pub fn push_front(&mut self, offset: usize) {
+        self.max_index = cmp::max(self.max_index, offset);
         if self.offsets.len() == Self::WINDOW_SIZE_MAX {
             self.offsets.pop_back();
         }
@@ -74,6 +80,7 @@ impl LineWindow {
     }
 
     pub fn push_back(&mut self, offset: usize) {
+        self.max_index = cmp::max(self.max_index, offset);
         if self.offsets.len() == Self::WINDOW_SIZE_MAX {
             self.offsets.pop_front();
             self.first_line += 1;

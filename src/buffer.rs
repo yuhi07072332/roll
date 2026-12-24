@@ -61,6 +61,10 @@ impl Buffer {
         }
     }
 
+    pub fn line_number_width(&self) -> u32 {
+        self.line_window.max_index().checked_ilog10().unwrap_or(0) + 1
+    }
+
     pub fn require_lines<'a>(&'a mut self, range: Range<LineIndex>) 
         -> io::Result<Lines<'a>> {
         let Requirement { front, back } = self.line_window.requirement(range);
@@ -234,7 +238,7 @@ impl<'a> Lines<'a> {
 }
 
 impl<'a> Iterator for Lines<'a> {
-    type Item = Cow<'a, [u8]>;
+    type Item = (LineIndex, Cow<'a, [u8]>);
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.current == self.end {
@@ -253,8 +257,9 @@ impl<'a> Iterator for Lines<'a> {
             line.to_mut().extend_from_slice(chunk)
         }
 
+        let line_index = self.current;
         self.current += 1;
-        Some(line)
+        Some((line_index, line))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -269,6 +274,7 @@ impl <'a> DoubleEndedIterator for Lines<'a> {
             return None;
         }
 
+        let line_index = self.current_back;
         self.current_back -= 1;
 
         let line_window = &self.buffer.line_window;
@@ -283,7 +289,7 @@ impl <'a> DoubleEndedIterator for Lines<'a> {
             line.to_mut().extend_from_slice(chunk)
         }
 
-        Some(line)
+        Some((line_index, line))
     }
 }
 
@@ -325,26 +331,26 @@ mod tests {
 
         let mut lines = buf.require_lines(Range::from(0..3))?;
         assert_eq!(lines.len(), 3);
-        assert_eq!(lines.next().unwrap().as_ref(), b"first line");
-        assert_eq!(lines.next().unwrap().as_ref(), b"second line");
-        assert_eq!(lines.next().unwrap().as_ref(), b"third line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"first line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"second line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"third line");
 
         let s2 = b"continue\r\n";
         buf.append(s2);
 
         let mut lines = buf.require_lines(Range::from(0..10))?;
         assert_eq!(lines.len(), 3);
-        assert_eq!(lines.next().unwrap().as_ref(), b"first line");
-        assert_eq!(lines.next().unwrap().as_ref(), b"second line");
-        assert_eq!(lines.next().unwrap().as_ref(), b"third line continue");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"first line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"second line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"third line continue");
 
         let s3 = b"fourth line\n";
         let mut lines = buf.require_lines(Range::from(0..10))?;
         assert_eq!(lines.len(), 4);
-        assert_eq!(lines.next().unwrap().as_ref(), b"first line");
-        assert_eq!(lines.next().unwrap().as_ref(), b"second line");
-        assert_eq!(lines.next().unwrap().as_ref(), b"third line continue");
-        assert_eq!(lines.next().unwrap().as_ref(), b"fourth line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"first line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"second line");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"third line continue");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"fourth line");
 
         Ok(())
     }
@@ -357,13 +363,13 @@ mod tests {
         let mut lines = buf.require_lines(Range::from(0..10))?;
 
         assert_eq!(lines.len(), 7);
-        assert_eq!(lines.next().unwrap().as_ref(), b"");
-        assert_eq!(lines.next().unwrap().as_ref(), b"lorem");
-        assert_eq!(lines.next().unwrap().as_ref(), b"");
-        assert_eq!(lines.next().unwrap().as_ref(), b"");
-        assert_eq!(lines.next().unwrap().as_ref(), b"ipsum");
-        assert_eq!(lines.next().unwrap().as_ref(), b"");
-        assert_eq!(lines.next().unwrap().as_ref(), b"");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"lorem");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"ipsum");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"");
+        assert_eq!(lines.next().unwrap().1.as_ref(), b"");
 
         Ok(())
     }

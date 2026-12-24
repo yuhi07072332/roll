@@ -11,7 +11,6 @@ use clap::Parser;
 
 use crossterm::{
     event::{self, Event as TermEvent, MouseEvent, MouseEventKind},
-    style::{Color, Stylize},
     tty::IsTty,
 };
 
@@ -121,17 +120,9 @@ struct Pager {
     wrap: LineWrap,
 }
 
-pub fn print_error(message: impl std::fmt::Display) {
-    eprintln!("{} {message}", "error:".with(Color::Red).bold());
-}
 
-fn print_buffer(buffer: &Buffer) -> io::Result<()> {
-    let mut stdout = io::stdout().lock();
-    for (_, line) in buffer.lines(0, buffer.line_count()) {
-        stdout.write_all(line)?;
-        stdout.write_all(b"\r\n")?;
-    }
-    Ok(())
+fn print_buffer(_buffer: &Buffer) -> io::Result<()> {
+    todo!()
 }
 
 pub fn init() -> anyhow::Result<()> {
