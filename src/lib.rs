@@ -101,11 +101,6 @@ impl InputBox {
     }
 }
 
-enum SourceName {
-    FileName(String),
-    Stdin,
-}
-
 enum LineWrap {
     Disabled,
     HardWrap,
@@ -122,7 +117,6 @@ struct Pager {
     bottom_line: String,
 
     dl_config: RenderConfig,
-    source_name: SourceName,
     line_numbers: bool,
     wrap: LineWrap,
 }
@@ -146,18 +140,14 @@ pub fn init() -> anyhow::Result<()> {
     let (tx, rx) = mpsc::channel::<Event>();
     let mut read_pipe_input_thread = None;
 
-    let source_name;
-
     let buffer = if let Some(file_path) = &args.file_path {
-        let file_path_str = file_path.to_str().unwrap_or("(unknown)");
-        source_name = SourceName::FileName(String::from(file_path_str));
         Buffer::from_file(file_path)
-            .context(format!("failed to read file: {}", file_path_str))?
+            .context(format!("failed to read file: {}", 
+                file_path.to_string_lossy()))?
     } else {
         if io::stdin().is_tty() {
             bail!("roll: missing file or piped stdin");
         }
-        source_name = SourceName::Stdin;
         let stdin_sender = tx.clone();
         read_pipe_input_thread = Some(thread::spawn(move || read_pipe_input(stdin_sender)));
         Buffer::from_stdin()
@@ -185,11 +175,10 @@ pub fn init() -> anyhow::Result<()> {
         bottom_line: String::new(),
         dl_config: RenderConfig { tab_stop: 4 },
         line_numbers: args.line_numbers,
-        source_name,
         wrap,
     };
 
-    run_loop(&args, pager, rx)?;
+    run_loop( pager, rx)?;
 
     if let Some(thread) = read_pipe_input_thread {
         thread.join().unwrap()?;
@@ -227,11 +216,10 @@ fn read_terminal_event(tx: Sender<Event>) -> anyhow::Result<()> {
 }
 
 fn run_loop(
-    args: &Args,
     mut pager: Pager,
     receiver: Receiver<Event>,
 ) -> anyhow::Result<()> {
-    let terminal = TerminalGuard::init()?;
+    let _terminal = TerminalGuard::init()?;
     let mut screen = Screen::new();
     let mut mode = Mode::Normal;
 
@@ -266,14 +254,6 @@ fn run_loop(
             }
             Event::BufferEof => {
                 pager.buffer.on_buffer_eof();
-
-                if args.quit_if_one_screen
-                    && pager.buffer.line_count() < pager.view.height()
-                {
-                    drop(terminal);
-                    print_buffer(&pager.buffer)?;
-                    return Ok(());
-                }
             }
             _ => (),
         }

@@ -1,14 +1,13 @@
 #![allow(unused)]
 
 use std::{
-    borrow::Cow, cmp, collections::VecDeque, fs::File, io::{ self, Read, Seek, SeekFrom }, ops:: Index, path::Path, range::Range,
+    borrow::Cow, cmp, collections::VecDeque, ffi::{OsStr, OsString}, fs::File, io::{ self, Read, Seek, SeekFrom }, ops:: Index, path::Path, range::Range,
 };
 
 use block::{Block, BlockCache, BlockId, BlockIndex::{self, *}, Chunks};
 use line_window::{LineIndex, LineWindow, Requirement};
 
 use crate::util::RangeExt;
-
 
 pub const BYTES_PER_READ: usize = 512;
 
@@ -17,7 +16,10 @@ mod line_window;
 
 #[derive(Debug)]
 enum Source {
-    File(File),
+    File{
+        f: File,
+        name: String,
+    },
     Stdin {
         eof: bool,
     }
@@ -40,12 +42,23 @@ impl Buffer {
         cache.append_from(&mut f, bytes_to_append)?;
 
         let len = f.metadata()?.len() as usize;
+        let file_name = path.file_name().unwrap();
 
-        Ok(Self::new(cache, Source::File(f)))
+        Ok(Self::new(cache, Source::File{
+            f,
+            name: file_name.to_string_lossy().into()
+        }))
     }
 
     pub fn from_stdin() -> Self {
         Self::new(BlockCache::with_no_limit(), Source::Stdin {eof: false})
+    }
+
+    pub fn source_name(&self) -> &str {
+        match &self.source {
+            Source::File { name, ..} => &name,
+            Source::Stdin { .. } => "(stdin)"
+        }
     }
 
     pub fn require_lines<'a>(&'a mut self, range: Range<LineIndex>) 
@@ -91,6 +104,7 @@ impl Buffer {
             *eof = true;
         }
     }
+
 
     fn new(cache: BlockCache, source: Source) -> Self {
         Self {
@@ -172,7 +186,7 @@ impl Buffer {
     }
 
     fn require_block(&mut self, index: BlockIndex) -> io::Result<&Block> {
-        let Source::File(f) = &mut self.source else {
+        let Source::File{f, ..} = &mut self.source else {
             return Ok(self.cache.try_get(index).unwrap())
         };
 
