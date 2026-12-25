@@ -6,6 +6,7 @@ use std::{
     io::{ self, Seek, SeekFrom },
     path::Path,
     range::Range,
+    cmp,
 };
 
 use block::{Block, BlockCache, BlockIndex::{self, *}};
@@ -83,32 +84,42 @@ impl Buffer {
 
         println!("requirement: {front:?}, {back:?}");
 
-        let start_line = if let Some(front) = front {
+        let first_line = if let Some(front) = front {
             self.find_line_offset(front)?;
             self.line_window.first_index()
         } else {
-            range.start
+            cmp::max(range.start, self.line_window.first_index())
         };
 
-        let end_line = if let Some(back) = back {
+        let last_line = if let Some(back) = back {
             self.find_line_offset(back)?;
-            println!("{}", self.line_window.first_index());
             self.line_window.last_index()
         } else {
-            range.end
+            cmp::min(range.end, self.line_window.last_index())
         };
 
-        println!("range: {:?}, {start_line}, {end_line}", self.line_window.range());
-        let (start, end) = (self.line_window[start_line], self.line_window[end_line]);
+        println!("{:?}", self.line_window);
+        println!("range: {:?}, {first_line}, {last_line}", self.line_window.range());
+        let (start, end) = (
+            self.line_window[first_line],
+            self.line_window[last_line]
+        );
 
         self.require_blocks(start, end)?;
-        Ok(Lines::new(self, start_line, end_line).unwrap())
+        Ok(Lines::new(self, first_line, last_line).unwrap())
     }
 
     pub fn on_buffer_read(&mut self, n: usize, bytes: Box<[u8]>) {
         let Source::Stdin { .. } = &self.source else {
             return;
         };
+
+        // Remove line_window sentinel, if has.
+        if !self.line_window.is_empty()
+            && let Some(block) = self.cache.last() 
+            && block[block.len() - 1] != b'\n' {
+            self.line_window.pop_back();
+        }
 
         let bytes = &bytes.as_ref()[..n];
         self.cache.append(bytes);
@@ -140,7 +151,8 @@ impl Buffer {
                 }
             }
         } else if line > self.line_window.last_index() {
-            while line >= self.line_window.last_index() {
+            while line > self.line_window.last_index() {
+                println!("{line}, {}", self.line_window.last_index());
                 match self.next_line_start()? {
                     Some(next) => self.line_window.push_back(next),
                     None => break
@@ -181,9 +193,9 @@ impl Buffer {
     fn next_line_start(&mut self)
     -> io::Result<Option<usize>> {
         let line_window = &self.line_window;
-        let mut offset = line_window[line_window.last_index()];
+        let mut offset = line_window.last_offset();
         if offset == self.len {
-            return Ok(None);
+            return Ok(None)
         }
 
         while offset < self.len {
@@ -200,7 +212,7 @@ impl Buffer {
             offset = block.offset() + block.len();
         }
 
-        Ok(None)
+        Ok(Some(self.len))
     }
 
     fn require_block(&mut self, index: BlockIndex) -> io::Result<&Block> {
@@ -271,11 +283,9 @@ impl<'a> Iterator for Lines<'a> {
         }
 
         let line_window = &self.buffer.line_window;
-        println!("line: {}", self.current);
-        let (start, end) = line_window.offsets_at(self.current);
+        let (start, end) = line_window.offsets_at(self.current).unwrap();
 
         let mut chunks = self.buffer.cache.chunks(start, end)?;
-        println!("{} -> {}, {:?}", start, end, chunks);
         let mut line = Cow::<_>::from(strip_line_end(chunks.next()?));
 
         for chunk in chunks {
@@ -284,7 +294,6 @@ impl<'a> Iterator for Lines<'a> {
 
         let line_index = self.current;
         self.current += 1;
-        println!("stripped: {}", line.escape_ascii());
         Some(Line(line_index, line))
     }
 
@@ -304,7 +313,7 @@ impl <'a> DoubleEndedIterator for Lines<'a> {
         self.current_back -= 1;
 
         let line_window = &self.buffer.line_window;
-        let (start, end) = line_window.offsets_at(self.current_back);
+        let (start, end) = line_window.offsets_at(self.current_back).unwrap();
 
         let mut chunks = self.buffer.cache.chunks(start, end)?;
         println!("b{} -> {}, {:?}", start, end, chunks);
@@ -404,13 +413,13 @@ mod tests {
     fn buffer_empty_lines() -> io::Result<()> {
         let mut buf = Buffer::test();
 
-        buf.append(b"\nlorem\n\nipsum\n\n");
+        buf.append(b"\nlorem\n\nipsum\n\n\n");
+        println!("{:?}", buf.line_window);
         let mut lines = buf.require_lines(Range::from(0..10))?;
 
-        assert_eq!(lines.len(), 7);
+        assert_eq!(lines.len(), 6);
         assert_eq!(lines.next().unwrap().1.as_ref(), b"");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"lorem");
-        assert_eq!(lines.next().unwrap().1.as_ref(), b"");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"ipsum");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"");
@@ -422,17 +431,20 @@ mod tests {
     #[test]
     fn buffer_find_front_lines() -> io::Result<()> {
         let mut buf = Buffer::test();
-        let block = buf.cache.put(Id(0));
-        block.append(&b"aaaaaaaaaaaaaaa\n".repeat(1024));
+        buf.append(&b"aaaaaaaaaaaaaaa\n".repeat(1024));
 
-        let lines = buf.require_lines(Range::from(512..1025))?;
+        let lines = buf.require_lines(Range::from(512..1024))?;
+        assert_eq!(lines.len(), 512);
+        assert_eq!(buf.line_window.first_index(), 512);
+
+        let lines = buf.require_lines(Range::from(512..1030))?;
         assert_eq!(lines.len(), 512);
         assert_eq!(buf.line_window.first_index(), 512);
 
         let mut lines = buf.require_lines(Range::from(0..1025))?;
         assert_eq!(lines.len(), 512);
 
-        for _ in 0..513 {
+        for _ in 0..512 {
             assert_eq!(lines.next().unwrap().1.as_ref(), b"aaaaaaaaaaaaaaa");
         }
 
@@ -442,17 +454,19 @@ mod tests {
 
     #[test]
     fn line_across_blocks() -> io::Result<()> {
-        let s = b"\nlorem ipsum dolor sit";
+        let s = b"lorem ipsum dolor sit";
         let begin = BLOCK_SIZE - 10;
 
         let mut buf = Buffer::test();
         buf.append(&b"a".repeat(begin));
+        buf.append(b"\n");
         buf.append(s);
 
         let block = buf.cache.try_get_untouched(Id(0)).unwrap();
-        assert_eq!(&block.data()[begin..], &s[..10]);
+        assert_eq!(&block.data()[begin + 1..], &s[..9]);
 
-        let mut lines = buf.require_lines(Range::from(2..3))?;
+        println!("{:?}", buf.line_window);
+        let mut lines = buf.require_lines(Range::from(1..2))?;
         assert_eq!(lines.next().unwrap().1.as_ref(), s);
 
         Ok(())

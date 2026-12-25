@@ -22,7 +22,7 @@ pub(super) struct Requirement {
 
 impl LineWindow {
     /// Maximum offsets this window can store.
-    const WINDOW_SIZE_MAX: usize = 512;
+    const WINDOW_SIZE_MAX: usize = 513;
 
     pub fn new() -> Self {
         let mut offsets = VecDeque::with_capacity(Self::WINDOW_SIZE_MAX);
@@ -33,9 +33,13 @@ impl LineWindow {
             max_index: 0,
         }
     }
-    
-    pub fn range(&self) -> Range<LineIndex> {
-        Range::from(self.first_line..self.first_line + self.offsets.len() - 1)
+
+    pub fn is_empty(&self) -> bool {
+        self.offsets.len() < 2
+    }
+
+    pub fn offset_at(&self, index: LineIndex) -> Option<usize> {
+        self.range().contains(&index).then_some(self[index])
     }
 
     /// Returns the highest line index ever pushed into the window,
@@ -60,8 +64,14 @@ impl LineWindow {
         self[self.last_index()]
     }
 
-    pub fn offsets_at(&self, index: LineIndex) -> (usize, usize) {
-        (self.offsets[index], self.offsets[index + 1])
+    pub fn range(&self) -> Range<LineIndex> {
+        Range::from(self.first_index()..self.last_index() + 1)
+    }
+
+    pub fn offsets_at(&self, index: LineIndex) -> Option<(usize, usize)> {
+        (index < self.last_index()).then_some(
+            (self[index], self[index + 1])
+        )
     }
 
     pub fn requirement(&self, new_range: Range<LineIndex>) -> Requirement {
@@ -70,12 +80,11 @@ impl LineWindow {
         let Range{start, end} = self.range();
         let Range{start: new_start, end: new_end} = new_range;
 
-        // If the size of the `new_range` is bigger than `WINDOW_SIZE_MAX`, clamp `back`.
-        let new_end = cmp::min(new_end, new_start.saturating_add(Self::WINDOW_SIZE_MAX));
-
+        // If the size of the `new_range` is bigger than `WINDOW_SIZE_MAX - 1`, clamp `new_end`.
+        let new_end = cmp::min(new_end, new_start.saturating_add(Self::WINDOW_SIZE_MAX - 1));
         Requirement {
             front: (new_start < start).then_some(new_start),
-            back: (end < new_end).then_some(new_end.saturating_sub(1)),
+            back: (end < new_end).then_some(new_end),
         }
     }
 
