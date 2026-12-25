@@ -1,7 +1,7 @@
 use std::{cmp, collections::VecDeque, ops::Range};
 
 use crate::log::debug;
-use crate::buffer::{Buffer, Lines};
+use crate::buffer::{Buffer, Line, Lines};
 use crate::util::RangeExt;
 
 use render::{DisplayLine};
@@ -133,7 +133,7 @@ impl View {
 }
 
 fn max_line_width(lines: Lines<'_>) -> usize {
-    lines.map(|(_, line)| line.len()).max().unwrap_or(0)
+    lines.map(|Line(_, line)| line.len()).max().unwrap_or(0)
 }
 
 pub struct DisplayRow<'a> {

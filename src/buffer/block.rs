@@ -1,6 +1,5 @@
 use std::{
-    cmp, collections::BTreeMap, io::{self, ErrorKind, Read},
-    ops::Index,
+    cmp, collections::BTreeMap, fmt::Debug, io::{self, ErrorKind, Read}, ops::Index,
 };
 
 use arrayvec::ArrayVec;
@@ -8,7 +7,7 @@ use BlockIndex::*;
 
 pub(super) type BlockId = usize;
 
-const BLOCK_SIZE: usize = 16 * 1024;
+pub const BLOCK_SIZE: usize = 16 * 1024;
 const DEFAULT_CACHE_CAPACITY: usize = 64;
 
 #[derive(Clone, Copy)]
@@ -298,6 +297,7 @@ impl Default for BlockCache {
     }
 }
 
+#[derive(Clone)]
 pub struct Chunks<'a> {
     cache: &'a BlockCache,
     end: usize,
@@ -345,6 +345,19 @@ impl<'a> Iterator for Chunks<'a> {
         let chunk = &block.data()[local_offset..self.end - block.offset()];
         self.curr_offset = self.end;
         Some(chunk)
+    }
+}
+
+impl Debug for Chunks<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let chunks = self.clone();
+
+        write!(f, "[chunk] |")?;
+        for chunk in chunks {
+            write!(f, "{} | ", chunk.escape_ascii())?;
+        }
+
+        Ok(())
     }
 }
 

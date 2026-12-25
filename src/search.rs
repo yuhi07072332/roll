@@ -5,7 +5,7 @@ use std::{
     str::Utf8Error,
 };
 
-use crate::buffer::{Buffer, Lines, LineIndex};
+use crate::buffer::{Buffer, Lines, Line};
 
 use regex::{Error as RegexError, Regex};
 
@@ -158,7 +158,7 @@ fn search_in<'a>(
     lines: Lines<'a>,
     out: &mut BTreeMap<usize, MatchLine>,
 ) -> Result<(), Utf8Error> {
-    for (n, text) in lines {
+    for Line(n, text) in lines {
         let text = std::str::from_utf8(text.as_ref())?;
         re.find_iter(text)
             .for_each(|m| out.entry(n).or_default().push(m.range()));

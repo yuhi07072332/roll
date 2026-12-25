@@ -25,7 +25,7 @@ impl LineWindow {
     const WINDOW_SIZE_MAX: usize = 512;
 
     pub fn new() -> Self {
-        let mut offsets = VecDeque::with_capacity(Self::WINDOW_SIZE_MAX + 1);
+        let mut offsets = VecDeque::with_capacity(Self::WINDOW_SIZE_MAX);
         offsets.push_back(0);
         Self {
             first_line: 0,
@@ -35,9 +35,11 @@ impl LineWindow {
     }
     
     pub fn range(&self) -> Range<LineIndex> {
-        Range::from(self.first_line..self.first_line + self.offsets.len())
+        Range::from(self.first_line..self.first_line + self.offsets.len() - 1)
     }
 
+    /// Returns the highest line index ever pushed into the window,
+    /// regardless of whether it is still cached.
     pub fn max_index(&self) -> LineIndex {
         self.max_index
     }
@@ -50,10 +52,17 @@ impl LineWindow {
         self.first_line + self.offsets.len() - 1
     }
 
+    pub fn first_offset(&self) -> usize {
+        self[self.first_index()]
+    }
+
+    pub fn last_offset(&self) -> usize {
+        self[self.last_index()]
+    }
+
     pub fn offsets_at(&self, index: LineIndex) -> (usize, usize) {
         (self.offsets[index], self.offsets[index + 1])
     }
-
 
     pub fn requirement(&self, new_range: Range<LineIndex>) -> Requirement {
         debug_assert!(new_range.start <= new_range.end);
@@ -71,7 +80,6 @@ impl LineWindow {
     }
 
     pub fn push_front(&mut self, offset: usize) {
-        self.max_index = cmp::max(self.max_index, offset);
         if self.offsets.len() == Self::WINDOW_SIZE_MAX {
             self.offsets.pop_back();
         }
@@ -80,12 +88,12 @@ impl LineWindow {
     }
 
     pub fn push_back(&mut self, offset: usize) {
-        self.max_index = cmp::max(self.max_index, offset);
         if self.offsets.len() == Self::WINDOW_SIZE_MAX {
             self.offsets.pop_front();
             self.first_line += 1;
         }
         self.offsets.push_back(offset);
+        self.max_index = cmp::max(self.max_index, self.last_index());
     }
 
     pub fn pop_back(&mut self) {
@@ -103,5 +111,37 @@ impl Index<LineIndex> for LineWindow {
 
 #[cfg(test)]
 mod tests {
-    
+    use super::*;
+
+    #[test]
+    fn line_window_scroll() {
+
+        let mut lw = LineWindow::new();
+        for i in 1..LineWindow::WINDOW_SIZE_MAX {
+            lw.push_back(i);
+        }
+        println!("{:?}", lw);
+        assert_eq!(lw.first_index(), 0);
+        assert_eq!(lw.last_index(), LineWindow::WINDOW_SIZE_MAX - 1);
+        assert_eq!(lw.first_offset(), 0);
+
+        lw.push_back(LineWindow::WINDOW_SIZE_MAX);
+        println!("{:?}", lw);
+        assert_eq!(lw.first_index(), 1);
+        assert_eq!(lw.first_offset(), 1);
+        assert_eq!(lw.last_offset(), LineWindow::WINDOW_SIZE_MAX);
+
+        lw.push_back(LineWindow::WINDOW_SIZE_MAX + 1);
+        println!("{:?}", lw);
+        assert_eq!(lw.first_index(), 2);
+        assert_eq!(lw.first_offset(), 2);
+        assert_eq!(lw.last_offset(), LineWindow::WINDOW_SIZE_MAX + 1);
+
+        lw.push_front(1);
+        lw.push_front(0);
+        println!("{:?}", lw);
+        assert_eq!(lw.first_index(), 0);
+        assert_eq!(lw.first_offset(), 0);
+        assert_eq!(lw.last_offset(), LineWindow::WINDOW_SIZE_MAX - 1);
+    }
 }
