@@ -1,14 +1,10 @@
 use std::{cmp, collections::VecDeque, ops::Range};
 
+use crate::buffer::{Buffer, IndexedLine, IndexedLines};
 use crate::log::debug;
-use crate::buffer::{Buffer, Line, Lines};
 use crate::util::RangeExt;
 
-use render::{DisplayLine};
-
-pub use render::RenderConfig;
-
-pub mod render;
+pub use crate::RenderConfig;
 
 pub struct View {
     width: usize,
@@ -132,14 +128,14 @@ impl View {
     }
 }
 
-fn max_line_width(lines: Lines<'_>) -> usize {
-    lines.map(|Line(_, line)| line.len()).max().unwrap_or(0)
+fn max_line_width(lines: IndexedLines<'_>) -> usize {
+    lines.map(|IndexedLine(_, line)| line.len()).max().unwrap_or(0)
 }
 
 pub struct DisplayRow<'a> {
     data: &'a str,
     line_number: usize,
-    highlights: &'a [Range<usize>]
+    highlights: &'a [Range<usize>],
 }
 
 struct RenderCache {
@@ -230,7 +226,7 @@ impl RenderCache {
     /// push lines to front and pop `pop_n` lines from back
     fn add_front<'a>(
         &mut self,
-        lines: Lines<'a>,
+        lines: IndexedLines<'a>,
         pop_n: usize,
         dl_config: &RenderConfig,
     ) {
@@ -246,7 +242,7 @@ impl RenderCache {
     /// push lines to back and pop `pop_n` lines from front
     fn add_back<'a>(
         &mut self,
-        lines: Lines<'a>,
+        lines: IndexedLines<'a>,
         pop_n: usize,
         dl_config: &RenderConfig,
     ) {
@@ -260,10 +256,7 @@ impl RenderCache {
         // }
     }
 
-    fn render_line(
-        &self,
-        dl_config: &RenderConfig,
-    ) -> DisplayLine {
+    fn render_line(&self, dl_config: &RenderConfig) -> DisplayLine {
         todo!()
         // DisplayLine::new(text, line_number, dl_config)
     }
@@ -292,7 +285,6 @@ fn desired_cache_range(
         (visible.end + right_remaining).saturating_sub(buf_line_count);
     start.saturating_sub(left_remaining)..end
 }
-
 
 #[cfg(test)]
 mod tests {

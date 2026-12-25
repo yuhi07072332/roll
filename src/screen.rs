@@ -13,10 +13,7 @@ use crossterm::{
 const FRAME_BUFFER_INIT_CAPACITY: usize = 1024;
 
 use crate::{
-    InputBox, Pager,
-    terminal::ScreenSize,
-    buffer::Buffer,
-    view::View,
+    InputBox, Pager, buffer::Buffer, terminal::ScreenSize, view::View,
 };
 
 pub struct Frame<'a> {
@@ -103,7 +100,6 @@ impl Screen {
     }
 }
 
-
 fn truncate_left(text: &str, width: usize) -> &str {
     //TODO: use chars instead of bytes
     &text[cmp::min(
@@ -116,10 +112,7 @@ fn truncate_right(text: &str, width: usize) -> &str {
     &text[..cmp::min(width, text.len().saturating_sub(1))]
 }
 
-fn draw_view(
-    frame_buf: &mut FrameBuf,
-    frame: &'_ Frame,
-) -> io::Result<()> {
+fn draw_view(frame_buf: &mut FrameBuf, frame: &'_ Frame) -> io::Result<()> {
     // frame_buf.queue_cmd(cursor::MoveTo(0, 0))?;
     // let mut y = 0;
     // let line_number_width = frame.buffer.line_number_width();

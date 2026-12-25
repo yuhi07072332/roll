@@ -2,15 +2,20 @@
 
 use std::{
     borrow::Cow,
+    cmp,
     fs::File,
-    io::{ self, Seek, SeekFrom },
+    io::{self, Seek, SeekFrom},
     path::Path,
     range::Range,
-    cmp,
 };
 
-use block::{Block, BlockCache, BlockIndex::{self, *}};
+use block::{
+    Block, BlockCache, Chunks,
+    BlockIndex::{self, *},
+};
 use line_window::{LineWindow, Requirement};
+
+use anyhow::ensure;
 
 pub use line_window::LineIndex;
 
@@ -21,13 +26,8 @@ mod line_window;
 
 #[derive(Debug)]
 enum Source {
-    File{
-        f: File,
-        name: String,
-    },
-    Stdin {
-        eof: bool,
-    }
+    File { f: File, name: String },
+    Stdin { eof: bool },
 }
 
 #[derive(Debug)]
@@ -35,11 +35,18 @@ pub struct Buffer {
     cache: BlockCache,
     source: Source,
     len: usize,
+
+    /// Temporary line offsets for [`Lines`].
+    line_offsets: Vec<usize>,
+
+    /// A sliding cache of line offsets for [`IndexedLines`].
     line_window: LineWindow,
 }
 
 impl Buffer {
-    pub fn from_file(path: &Path) -> io::Result<Self> {
+    pub fn from_file(path: &Path) -> anyhow::Result<Self> {
+        ensure!(path.is_file(), "{} is not a file", path.to_string_lossy());
+
         let mut f = File::open(path)?;
         let mut cache = BlockCache::default();
 
@@ -51,38 +58,62 @@ impl Buffer {
 
         Ok(Self::new(
             cache,
-            Source::File{
+            Source::File {
                 f,
-                name: file_name.to_string_lossy().into()
+                name: file_name.to_string_lossy().into(),
             },
-            len
+            len,
         ))
     }
 
     pub fn from_stdin() -> Self {
-        Self::new(BlockCache::with_no_limit(), Source::Stdin {eof: false}, 0)
+        Self::new(BlockCache::with_no_limit(), Source::Stdin { eof: false }, 0)
     }
 
     pub fn source_name(&self) -> &str {
         match &self.source {
-            Source::File { name, ..} => name,
-            Source::Stdin { .. } => "(stdin)"
+            Source::File { name, .. } => name,
+            Source::Stdin { .. } => "(stdin)",
         }
     }
 
     pub fn line_count(&self) -> usize {
-        self.line_window.max_index()
+        self.line_window.max_index().saturating_sub(1)
     }
 
     pub fn line_number_width(&self) -> u32 {
-        self.line_window.max_index().checked_ilog10().unwrap_or(0) + 1
+        self.line_count().checked_ilog10().unwrap_or(0) + 1
     }
 
-    pub fn require_lines<'a>(&'a mut self, range: Range<LineIndex>) 
+    pub fn require_lines<'a>(&'a mut self, start: usize, nlines: usize)
         -> io::Result<Lines<'a>> {
-        let Requirement { front, back } = self.line_window.requirement(range);
+        self.line_offsets.clear();
+        let mut n = nlines + 1;
 
-        println!("requirement: {front:?}, {back:?}");
+        let mut current = start;
+        if let Some(prev) = self.prev_line_start(current)? {
+            self.line_offsets.push(prev);
+            n -= 1;
+        }
+
+        for _ in 0..n {
+            match self.next_line_start(current)? {
+                Some(next) => {
+                    self.line_offsets.push(next);
+                    current = next;
+                }
+                None => break
+            }
+        }
+
+        todo!()
+    }
+
+    pub fn require_indexed_lines<'a>(
+        &'a mut self,
+        range: Range<LineIndex>,
+    ) -> io::Result<IndexedLines<'a>> {
+        let Requirement { front, back } = self.line_window.requirement(range);
 
         let first_line = if let Some(front) = front {
             self.find_line_offset(front)?;
@@ -98,15 +129,11 @@ impl Buffer {
             cmp::min(range.end, self.line_window.last_index())
         };
 
-        println!("{:?}", self.line_window);
-        println!("range: {:?}, {first_line}, {last_line}", self.line_window.range());
-        let (start, end) = (
-            self.line_window[first_line],
-            self.line_window[last_line]
-        );
+        let (start_off, end_off) =
+            (self.line_window[first_line], self.line_window[last_line]);
 
-        self.require_blocks(start, end)?;
-        Ok(Lines::new(self, first_line, last_line).unwrap())
+        self.require_blocks(start_off, end_off)?;
+        Ok(IndexedLines::new(self, first_line, last_line))
     }
 
     pub fn on_buffer_read(&mut self, n: usize, bytes: Box<[u8]>) {
@@ -116,8 +143,9 @@ impl Buffer {
 
         // Remove line_window sentinel, if has.
         if !self.line_window.is_empty()
-            && let Some(block) = self.cache.last() 
-            && block[block.len() - 1] != b'\n' {
+            && let Some(block) = self.cache.last()
+            && block[block.len() - 1] != b'\n'
+        {
             self.line_window.pop_back();
         }
 
@@ -138,24 +166,24 @@ impl Buffer {
             cache,
             source,
             len,
-            line_window: LineWindow::new()
+            line_offsets: Vec::new(),
+            line_window: LineWindow::new(),
         }
     }
 
     fn find_line_offset(&mut self, line: LineIndex) -> io::Result<()> {
         if line < self.line_window.first_index() {
             while line < self.line_window.first_index() {
-                match self.prev_line_start()? {
+                match self.prev_line_start(self.line_window.first_offset())? {
                     Some(prev) => self.line_window.push_front(prev),
-                    None => break
+                    None => break,
                 }
             }
         } else if line > self.line_window.last_index() {
             while line > self.line_window.last_index() {
-                println!("{line}, {}", self.line_window.last_index());
-                match self.next_line_start()? {
+                match self.next_line_start(self.line_window.last_offset())? {
                     Some(next) => self.line_window.push_back(next),
-                    None => break
+                    None => break,
                 }
             }
         }
@@ -163,25 +191,20 @@ impl Buffer {
         Ok(())
     }
 
-    fn prev_line_start(&mut self) 
-    -> io::Result<Option<usize>> {
-        let line = self.line_window.first_index();
-        if line == 0 {
-            return Ok(None);
-        }
-
-        let mut end = self.line_window[line]
-            .saturating_sub(1);
+    fn prev_line_start(&mut self, offset: usize) -> io::Result<Option<usize>> {
+        let mut end = match offset {
+            0 => return Ok(None),
+            n => n - 1
+        };
 
         while end > 0 {
             let block = self.require_block(Offset(end - 1))?;
             let local_off = end - block.offset();
 
-            if let Some(i) = block
-                .data()[..local_off]
-                .iter()
-                .rposition(|b| *b == b'\n') {
-                return Ok(Some(block.offset() + i + 1))
+            if let Some(i) =
+                block.data()[..local_off].iter().rposition(|b| *b == b'\n')
+            {
+                return Ok(Some(block.offset() + i + 1));
             }
 
             end = block.offset();
@@ -190,23 +213,19 @@ impl Buffer {
         Ok(Some(0))
     }
 
-    fn next_line_start(&mut self)
-    -> io::Result<Option<usize>> {
-        let line_window = &self.line_window;
-        let mut offset = line_window.last_offset();
+    fn next_line_start(&mut self, mut offset: usize) -> io::Result<Option<usize>> {
         if offset == self.len {
-            return Ok(None)
+            return Ok(None);
         }
 
         while offset < self.len {
             let block = self.require_block(Offset(offset))?;
             let local_off = offset - block.offset();
 
-            if let Some(i) = block
-                .data()[local_off..]
-                .iter()
-                .position(|b| *b == b'\n') {
-                return Ok(Some(offset + i + 1))
+            if let Some(i) =
+                block.data()[local_off..].iter().position(|b| *b == b'\n')
+            {
+                return Ok(Some(offset + i + 1));
             }
 
             offset = block.offset() + block.len();
@@ -216,17 +235,17 @@ impl Buffer {
     }
 
     fn require_block(&mut self, index: BlockIndex) -> io::Result<&Block> {
-        let Source::File{f, ..} = &mut self.source else {
-            return Ok(self.cache.try_get(index).unwrap())
+        let Source::File { f, .. } = &mut self.source else {
+            return Ok(self.cache.try_get(index).unwrap());
         };
 
         if self.cache.contains(index) {
-            return Ok(self.cache.try_get(index).unwrap())
+            return Ok(self.cache.try_get(index).unwrap());
         }
 
         let block = self.cache.put(index);
         f.seek(SeekFrom::Start(block.offset() as u64))?;
-        block.write_from( f)?;
+        block.write_from(f)?;
         Ok(block)
     }
 
@@ -250,10 +269,62 @@ fn strip_line_end(bytes: &[u8]) -> &[u8] {
     }
 }
 
-#[derive(Debug)]
-pub struct Line<'a>(pub LineIndex, pub Cow<'a, [u8]>);
+fn line_from_chunks<'a>(mut chunks: Chunks<'a>) -> Option<Line<'a>> {
+    let mut line = Cow::<_>::from(strip_line_end(chunks.next()?));
+
+    for chunk in chunks {
+        line.to_mut().extend_from_slice(strip_line_end(chunk))
+    }
+
+    Some(line)
+}
+
+pub type Line<'a> = Cow<'a, [u8]>;
 
 pub struct Lines<'a> {
+    buffer: &'a Buffer,
+    current: usize,
+}
+
+impl<'a> Lines<'a> {
+    fn new(buffer: &'a Buffer) -> Self {
+        Self {
+            buffer,
+            current: 0
+        }
+    }
+}
+
+impl<'a> Iterator for Lines<'a> {
+    type Item = Line<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let line_offsets = &self.buffer.line_offsets;
+
+        if self.current == line_offsets.len() {
+            return None;
+        }
+
+        let (start, end) = (line_offsets[self.current], line_offsets[self.current + 1]);
+        let line = line_from_chunks(self.buffer.cache.chunks(start, end)?)?;
+
+        self.current += 1;
+
+        Some(line)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.buffer.line_offsets.len();
+        (len, Some(len))
+    }
+}
+
+impl ExactSizeIterator for Lines<'_> { }
+
+#[derive(Debug)]
+pub struct IndexedLine<'a>(pub LineIndex, pub Line<'a>);
+
+pub struct IndexedLines<'a> {
     buffer: &'a Buffer,
     current: LineIndex,
     current_back: LineIndex,
@@ -261,21 +332,24 @@ pub struct Lines<'a> {
     end: LineIndex,
 }
 
-impl<'a> Lines<'a> {
-    fn new(buffer: &'a Buffer, start: LineIndex, end: LineIndex) 
-        -> Option<Self> {
-        Some(Self {
+impl<'a> IndexedLines<'a> {
+    fn new(
+        buffer: &'a Buffer,
+        start: LineIndex,
+        end: LineIndex,
+    ) -> Self {
+        Self {
             buffer,
             current: start,
             current_back: end,
             start,
             end,
-        })
+        }
     }
 }
 
-impl<'a> Iterator for Lines<'a> {
-    type Item = Line<'a>;
+impl<'a> Iterator for IndexedLines<'a> {
+    type Item = IndexedLine<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.current == self.end {
@@ -284,17 +358,11 @@ impl<'a> Iterator for Lines<'a> {
 
         let line_window = &self.buffer.line_window;
         let (start, end) = line_window.offsets_at(self.current).unwrap();
-
-        let mut chunks = self.buffer.cache.chunks(start, end)?;
-        let mut line = Cow::<_>::from(strip_line_end(chunks.next()?));
-
-        for chunk in chunks {
-            line.to_mut().extend_from_slice(strip_line_end(chunk))
-        }
+        let line = line_from_chunks(self.buffer.cache.chunks(start, end)?)?;
 
         let line_index = self.current;
         self.current += 1;
-        Some(Line(line_index, line))
+        Some(IndexedLine(line_index, line))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -303,7 +371,7 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
-impl <'a> DoubleEndedIterator for Lines<'a> {
+impl<'a> DoubleEndedIterator for IndexedLines<'a> {
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.current_back == self.start {
             return None;
@@ -314,31 +382,27 @@ impl <'a> DoubleEndedIterator for Lines<'a> {
 
         let line_window = &self.buffer.line_window;
         let (start, end) = line_window.offsets_at(self.current_back).unwrap();
+        let line = line_from_chunks(self.buffer.cache.chunks(start, end)?)?;
 
-        let mut chunks = self.buffer.cache.chunks(start, end)?;
-        println!("b{} -> {}, {:?}", start, end, chunks);
-        let mut line = Cow::<_>::from(strip_line_end(chunks.next()?));
-
-        for chunk in chunks {
-            line.to_mut().extend_from_slice(strip_line_end(chunk))
-        }
-
-        println!("bstripped: {}", line.escape_ascii());
-        Some(Line(line_index, line))
+        Some(IndexedLine(line_index, line))
     }
 }
 
-impl ExactSizeIterator for Lines<'_> {}
+impl ExactSizeIterator for IndexedLines<'_> {}
 
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
 
-    use super::{*, block::BLOCK_SIZE};
+    use super::{block::BLOCK_SIZE, *};
 
     impl Buffer {
         fn test() -> Self {
-            Self::new(BlockCache::with_capacity(3), Source::Stdin{ eof: true }, 0)
+            Self::new(
+                BlockCache::with_capacity(3),
+                Source::Stdin { eof: true },
+                0,
+            )
         }
 
         fn append(&mut self, bytes: &[u8]) {
@@ -366,7 +430,7 @@ mod tests {
         let s1 = b"first line\nsecond line\r\nthird line";
         buf.append(s1);
 
-        let mut lines = buf.require_lines(Range::from(0..3))?;
+        let mut lines = buf.require_indexed_lines(Range::from(0..3))?;
         assert_eq!(lines.len(), 3);
         assert_eq!(lines.next().unwrap().1.as_ref(), b"first line");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"second line");
@@ -376,7 +440,7 @@ mod tests {
         let s2 = b" continue\r\n";
         buf.append(s2);
 
-        let mut lines = buf.require_lines(Range::from(0..10))?;
+        let mut lines = buf.require_indexed_lines(Range::from(0..10))?;
         assert_eq!(lines.len(), 3);
         assert_eq!(lines.next().unwrap().1.as_ref(), b"first line");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"second line");
@@ -385,7 +449,7 @@ mod tests {
 
         let s3 = b"fourth line\n";
         buf.append(s3);
-        let mut lines = buf.require_lines(Range::from(0..10))?;
+        let mut lines = buf.require_indexed_lines(Range::from(0..10))?;
         assert_eq!(lines.len(), 4);
         assert_eq!(lines.next().unwrap().1.as_ref(), b"first line");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"second line");
@@ -394,12 +458,15 @@ mod tests {
         assert_matches!(lines.next(), None);
 
         assert_eq!(lines.next_back().unwrap().1.as_ref(), b"fourth line");
-        assert_eq!(lines.next_back().unwrap().1.as_ref(), b"third line continue");
+        assert_eq!(
+            lines.next_back().unwrap().1.as_ref(),
+            b"third line continue"
+        );
         assert_eq!(lines.next_back().unwrap().1.as_ref(), b"second line");
         assert_eq!(lines.next_back().unwrap().1.as_ref(), b"first line");
         assert_matches!(lines.next_back(), None);
 
-        let mut lines = buf.require_lines(Range::from(1..4))?;
+        let mut lines = buf.require_indexed_lines(Range::from(1..4))?;
         assert_eq!(lines.len(), 3);
         assert_eq!(lines.next().unwrap().1.as_ref(), b"second line");
         assert_eq!(lines.next().unwrap().1.as_ref(), b"third line continue");
@@ -415,7 +482,7 @@ mod tests {
 
         buf.append(b"\nlorem\n\nipsum\n\n\n");
         println!("{:?}", buf.line_window);
-        let mut lines = buf.require_lines(Range::from(0..10))?;
+        let mut lines = buf.require_indexed_lines(Range::from(0..10))?;
 
         assert_eq!(lines.len(), 6);
         assert_eq!(lines.next().unwrap().1.as_ref(), b"");
@@ -433,15 +500,15 @@ mod tests {
         let mut buf = Buffer::test();
         buf.append(&b"aaaaaaaaaaaaaaa\n".repeat(1024));
 
-        let lines = buf.require_lines(Range::from(512..1024))?;
+        let lines = buf.require_indexed_lines(Range::from(512..1024))?;
         assert_eq!(lines.len(), 512);
         assert_eq!(buf.line_window.first_index(), 512);
 
-        let lines = buf.require_lines(Range::from(512..1030))?;
+        let lines = buf.require_indexed_lines(Range::from(512..1030))?;
         assert_eq!(lines.len(), 512);
         assert_eq!(buf.line_window.first_index(), 512);
 
-        let mut lines = buf.require_lines(Range::from(0..1025))?;
+        let mut lines = buf.require_indexed_lines(Range::from(0..1025))?;
         assert_eq!(lines.len(), 512);
 
         for _ in 0..512 {
@@ -466,10 +533,9 @@ mod tests {
         assert_eq!(&block.data()[begin + 1..], &s[..9]);
 
         println!("{:?}", buf.line_window);
-        let mut lines = buf.require_lines(Range::from(1..2))?;
+        let mut lines = buf.require_indexed_lines(Range::from(1..2))?;
         assert_eq!(lines.next().unwrap().1.as_ref(), s);
 
         Ok(())
     }
-
 }

@@ -1,4 +1,3 @@
-
 #[derive(Debug, Clone)]
 pub struct RenderConfig {
     pub tab_stop: usize,

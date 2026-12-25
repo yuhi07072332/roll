@@ -14,26 +14,25 @@ use crossterm::{
     tty::IsTty,
 };
 
+use buffer::{BYTES_PER_READ, Buffer};
 use input::{Key, SpecialKey::*};
 use screen::Screen;
 use search::{Direction, SearchState};
 use terminal::{ScreenSize, TerminalGuard};
-use buffer::{
-    BYTES_PER_READ, Buffer, 
-};
 use view::{RenderConfig, View};
 
 use crate::screen::Frame;
 
 pub mod log;
 
-mod input;
 mod buffer;
+mod input;
 mod screen;
 mod search;
 mod terminal;
-mod view;
 mod util;
+mod view;
+mod window;
 
 #[derive(Parser, Debug)]
 #[command(name = "roll")]
@@ -120,7 +119,6 @@ struct Pager {
     wrap: LineWrap,
 }
 
-
 fn print_buffer(_buffer: &Buffer) -> io::Result<()> {
     todo!()
 }
@@ -132,19 +130,22 @@ pub fn init() -> anyhow::Result<()> {
     let mut read_pipe_input_thread = None;
 
     let buffer = if let Some(file_path) = &args.file_path {
-        Buffer::from_file(file_path)
-            .context(format!("failed to read file: {}", 
-                file_path.to_string_lossy()))?
+        Buffer::from_file(file_path).context(format!(
+            "failed to read file: {}",
+            file_path.to_string_lossy()
+        ))?
     } else {
         if io::stdin().is_tty() {
             bail!("roll: missing file or piped stdin");
         }
         let stdin_sender = tx.clone();
-        read_pipe_input_thread = Some(thread::spawn(move || read_pipe_input(stdin_sender)));
+        read_pipe_input_thread =
+            Some(thread::spawn(move || read_pipe_input(stdin_sender)));
         Buffer::from_stdin()
     };
 
-    let read_terminal_event_thread = thread::spawn(move || read_terminal_event(tx));
+    let read_terminal_event_thread =
+        thread::spawn(move || read_terminal_event(tx));
 
     let wrap = if args.hard_wrap {
         LineWrap::HardWrap
@@ -154,7 +155,7 @@ pub fn init() -> anyhow::Result<()> {
         LineWrap::Disabled
     };
 
-    let ScreenSize{width, height} = terminal::size()?;
+    let ScreenSize { width, height } = terminal::size()?;
 
     let pager = Pager {
         buffer,
@@ -169,7 +170,7 @@ pub fn init() -> anyhow::Result<()> {
         wrap,
     };
 
-    run_loop( pager, rx)?;
+    run_loop(pager, rx)?;
 
     if let Some(thread) = read_pipe_input_thread {
         thread.join().unwrap()?;
@@ -184,7 +185,7 @@ fn read_pipe_input(tx: Sender<Event>) -> anyhow::Result<()> {
     let mut stdin = io::stdin().lock();
 
     loop {
-        let mut buf= [0u8; BYTES_PER_READ];
+        let mut buf = [0u8; BYTES_PER_READ];
         let n = stdin.read(&mut buf)?;
 
         if n == 0 {
@@ -206,10 +207,7 @@ fn read_terminal_event(tx: Sender<Event>) -> anyhow::Result<()> {
     }
 }
 
-fn run_loop(
-    mut pager: Pager,
-    receiver: Receiver<Event>,
-) -> anyhow::Result<()> {
+fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
     let _terminal = TerminalGuard::init()?;
     let mut screen = Screen::new();
     let mut mode = Mode::Normal;
@@ -255,7 +253,8 @@ fn run_loop(
 
 fn resize_view(pager: &mut Pager) {
     let width = if pager.line_numbers {
-        pager.screen_width
+        pager
+            .screen_width
             .saturating_sub(pager.buffer.line_number_width() as usize + 1)
     } else {
         pager.screen_width as usize
@@ -323,7 +322,9 @@ fn handle_normal_input(
     match *event {
         TermEvent::Key(key_event) => match Key::new(key_event) {
             Key::Char('q') => pager.should_quit = true,
-            Key::Sp(Esc) if pager.search_state.is_none() => pager.should_quit = true,
+            Key::Sp(Esc) if pager.search_state.is_none() => {
+                pager.should_quit = true
+            }
 
             Key::Char('j') | Key::Sp(Down) | Key::Sp(Enter) => {
                 view.scroll_lines_clamp(1, buffer)
@@ -348,19 +349,15 @@ fn handle_normal_input(
 
             Key::Char('/') => {
                 return Mode::Input(
-                    InputBox::new(InputAction::Search(
-                        Direction::Forward,
-                    ))
-                    .prefix(String::from("/")),
+                    InputBox::new(InputAction::Search(Direction::Forward))
+                        .prefix(String::from("/")),
                 );
             }
 
             Key::Char('?') => {
                 return Mode::Input(
-                    InputBox::new(InputAction::Search(
-                        Direction::Backward,
-                    ))
-                    .prefix(String::from("?")),
+                    InputBox::new(InputAction::Search(Direction::Backward))
+                        .prefix(String::from("?")),
                 );
             }
 

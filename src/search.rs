@@ -5,7 +5,7 @@ use std::{
     str::Utf8Error,
 };
 
-use crate::buffer::{Buffer, Lines, Line};
+use crate::buffer::{Buffer, Line, IndexedLines};
 
 use regex::{Error as RegexError, Regex};
 
@@ -155,7 +155,7 @@ impl SearchState {
 
 fn search_in<'a>(
     re: &Regex,
-    lines: Lines<'a>,
+    lines: IndexedLines<'a>,
     out: &mut BTreeMap<usize, MatchLine>,
 ) -> Result<(), Utf8Error> {
     for Line(n, text) in lines {

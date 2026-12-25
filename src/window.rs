@@ -1,0 +1,88 @@
+#![allow(dead_code)]
+
+use std::{
+    cell::{Ref, RefCell, RefMut},
+    cmp,
+    collections::VecDeque,
+    rc::Rc,
+};
+
+use crate::buffer::Buffer;
+use render::DisplayLine;
+
+mod render;
+
+pub type SharedBuffer = Rc<RefCell<Buffer>>;
+
+pub struct Window {
+    buffer: SharedBuffer,
+
+    width: u32,
+    height: u32,
+
+    byte_offset: usize,
+    col_offset: usize,
+
+    rendered: VecDeque<DisplayLine>,
+}
+
+pub enum ScrollOp {
+    Up(usize),
+    Down(usize),
+    Left(usize),
+    Right(usize),
+    LineEnd,
+    ColEnd,
+}
+
+impl Window {
+    pub fn new(buffer: Buffer) -> Self {
+        Self {
+            buffer: Rc::new(RefCell::new(buffer)),
+            width: 0,
+            height: 0,
+            byte_offset: 0,
+            col_offset: 0,
+            rendered: VecDeque::new(),
+        }
+    }
+
+    pub fn buffer(&self) -> Ref<Buffer> {
+        self.buffer.borrow()
+    }
+    pub fn buffer_mut(&self) -> RefMut<Buffer> {
+        self.buffer.borrow_mut()
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn set_size(&mut self, width: u32, height: u32) {
+        self.width = width;
+        self.height = height;
+    }
+
+    pub fn scroll(&mut self, op: ScrollOp) {
+        match op {
+            ScrollOp::Up(n) => {
+                todo!()
+            }
+            ScrollOp::Down(n) => todo!(),
+            ScrollOp::Left(n) => {
+                todo!()
+            }
+            ScrollOp::Right(n) => self.col_offset += n,
+            ScrollOp::LineEnd => {
+                todo!()
+            }
+            ScrollOp::ColEnd => {
+                todo!()
+            }
+        }
+    }
+
+}

@@ -1,7 +1,4 @@
-use std::{
-    process::ExitCode,
-    fmt::Display,
-};
+use std::{fmt::Display, process::ExitCode};
 
 use crossterm::style::{Color, Stylize};
 

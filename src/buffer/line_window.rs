@@ -1,9 +1,4 @@
-use std:: {
-    collections::VecDeque,
-    range::Range,
-    cmp,
-    ops::Index,
-};
+use std::{cmp, collections::VecDeque, ops::Index, range::Range};
 
 pub type LineIndex = usize;
 
@@ -17,7 +12,7 @@ pub(super) struct LineWindow {
 
 pub(super) struct Requirement {
     pub(super) front: Option<LineIndex>,
-    pub(super) back: Option<LineIndex>
+    pub(super) back: Option<LineIndex>,
 }
 
 impl LineWindow {
@@ -69,19 +64,23 @@ impl LineWindow {
     }
 
     pub fn offsets_at(&self, index: LineIndex) -> Option<(usize, usize)> {
-        (index < self.last_index()).then_some(
-            (self[index], self[index + 1])
-        )
+        (index < self.last_index()).then_some((self[index], self[index + 1]))
     }
 
     pub fn requirement(&self, new_range: Range<LineIndex>) -> Requirement {
         debug_assert!(new_range.start <= new_range.end);
 
-        let Range{start, end} = self.range();
-        let Range{start: new_start, end: new_end} = new_range;
+        let Range { start, end } = self.range();
+        let Range {
+            start: new_start,
+            end: new_end,
+        } = new_range;
 
         // If the size of the `new_range` is bigger than `WINDOW_SIZE_MAX - 1`, clamp `new_end`.
-        let new_end = cmp::min(new_end, new_start.saturating_add(Self::WINDOW_SIZE_MAX - 1));
+        let new_end = cmp::min(
+            new_end,
+            new_start.saturating_add(Self::WINDOW_SIZE_MAX - 1),
+        );
         Requirement {
             front: (new_start < start).then_some(new_start),
             back: (end < new_end).then_some(new_end),
@@ -124,7 +123,6 @@ mod tests {
 
     #[test]
     fn line_window_scroll() {
-
         let mut lw = LineWindow::new();
         for i in 1..LineWindow::WINDOW_SIZE_MAX {
             lw.push_back(i);
