@@ -5,7 +5,7 @@ use std::{
     str::Utf8Error,
 };
 
-use crate::buffer::{Buffer, Line, IndexedLines};
+use crate::buffer::{Buffer, IndexedLines, Line};
 
 use regex::{Error as RegexError, Regex};
 

@@ -129,7 +129,10 @@ impl View {
 }
 
 fn max_line_width(lines: IndexedLines<'_>) -> usize {
-    lines.map(|IndexedLine(_, line)| line.len()).max().unwrap_or(0)
+    lines
+        .map(|IndexedLine(_, line)| line.len())
+        .max()
+        .unwrap_or(0)
 }
 
 pub struct DisplayRow<'a> {

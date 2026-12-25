@@ -10,8 +10,9 @@ use std::{
 };
 
 use block::{
-    Block, BlockCache, Chunks,
+    Block, BlockCache,
     BlockIndex::{self, *},
+    Chunks,
 };
 use line_window::{LineWindow, Requirement};
 
@@ -41,6 +42,11 @@ pub struct Buffer {
 
     /// A sliding cache of line offsets for [`IndexedLines`].
     line_window: LineWindow,
+}
+
+enum Direction {
+    Forward,
+    Backward,
 }
 
 impl Buffer {
@@ -81,32 +87,20 @@ impl Buffer {
         self.line_window.max_index().saturating_sub(1)
     }
 
-    pub fn line_number_width(&self) -> u32 {
-        self.line_count().checked_ilog10().unwrap_or(0) + 1
+    pub fn require_lines_forward<'a>(
+        &'a mut self,
+        from: usize,
+        nlines: usize,
+    ) -> io::Result<Lines<'a>> {
+        self.require_lines(from, nlines, true)
     }
 
-    pub fn require_lines<'a>(&'a mut self, start: usize, nlines: usize)
-        -> io::Result<Lines<'a>> {
-        self.line_offsets.clear();
-        let mut n = nlines + 1;
-
-        let mut current = start;
-        if let Some(prev) = self.prev_line_start(current)? {
-            self.line_offsets.push(prev);
-            n -= 1;
-        }
-
-        for _ in 0..n {
-            match self.next_line_start(current)? {
-                Some(next) => {
-                    self.line_offsets.push(next);
-                    current = next;
-                }
-                None => break
-            }
-        }
-
-        todo!()
+    pub fn require_lines_backward<'a>(
+        &'a mut self,
+        from: usize,
+        nlines: usize,
+    ) -> io::Result<Lines<'a>> {
+        self.require_lines(from, nlines, false)
     }
 
     pub fn require_indexed_lines<'a>(
@@ -171,6 +165,42 @@ impl Buffer {
         }
     }
 
+    fn require_lines<'a>(
+        &'a mut self,
+        from: usize,
+        nlines: usize,
+        forward: bool,
+    ) -> io::Result<Lines<'a>> {
+        self.line_offsets.clear();
+        let mut n = nlines + 1;
+
+        let mut current = from;
+        let prev = match forward {
+            true => self.prev_line_start(current)?,
+            false => self.next_line_start(current)?,
+        };
+        if let Some(prev) = prev {
+            self.line_offsets.push(prev);
+            n -= 1;
+        }
+
+        for _ in 0..n {
+            let next = match forward {
+                true => self.next_line_start(current)?,
+                false => self.prev_line_start(current)?,
+            };
+            match next {
+                Some(next) => {
+                    self.line_offsets.push(next);
+                    current = next;
+                }
+                None => break,
+            }
+        }
+
+        Ok(Lines::new(self))
+    }
+
     fn find_line_offset(&mut self, line: LineIndex) -> io::Result<()> {
         if line < self.line_window.first_index() {
             while line < self.line_window.first_index() {
@@ -194,7 +224,7 @@ impl Buffer {
     fn prev_line_start(&mut self, offset: usize) -> io::Result<Option<usize>> {
         let mut end = match offset {
             0 => return Ok(None),
-            n => n - 1
+            n => n - 1,
         };
 
         while end > 0 {
@@ -213,7 +243,10 @@ impl Buffer {
         Ok(Some(0))
     }
 
-    fn next_line_start(&mut self, mut offset: usize) -> io::Result<Option<usize>> {
+    fn next_line_start(
+        &mut self,
+        mut offset: usize,
+    ) -> io::Result<Option<usize>> {
         if offset == self.len {
             return Ok(None);
         }
@@ -288,10 +321,7 @@ pub struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     fn new(buffer: &'a Buffer) -> Self {
-        Self {
-            buffer,
-            current: 0
-        }
+        Self { buffer, current: 0 }
     }
 }
 
@@ -305,7 +335,8 @@ impl<'a> Iterator for Lines<'a> {
             return None;
         }
 
-        let (start, end) = (line_offsets[self.current], line_offsets[self.current + 1]);
+        let (start, end) =
+            (line_offsets[self.current], line_offsets[self.current + 1]);
         let line = line_from_chunks(self.buffer.cache.chunks(start, end)?)?;
 
         self.current += 1;
@@ -319,7 +350,7 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
-impl ExactSizeIterator for Lines<'_> { }
+impl ExactSizeIterator for Lines<'_> {}
 
 #[derive(Debug)]
 pub struct IndexedLine<'a>(pub LineIndex, pub Line<'a>);
@@ -333,11 +364,7 @@ pub struct IndexedLines<'a> {
 }
 
 impl<'a> IndexedLines<'a> {
-    fn new(
-        buffer: &'a Buffer,
-        start: LineIndex,
-        end: LineIndex,
-    ) -> Self {
+    fn new(buffer: &'a Buffer, start: LineIndex, end: LineIndex) -> Self {
         Self {
             buffer,
             current: start,
@@ -395,6 +422,8 @@ mod tests {
     use std::assert_matches;
 
     use super::{block::BLOCK_SIZE, *};
+
+    //TODO: Lines test
 
     impl Buffer {
         fn test() -> Self {

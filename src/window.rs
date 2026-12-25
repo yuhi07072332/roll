@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use std::{
     cell::{Ref, RefCell, RefMut},
@@ -84,5 +84,4 @@ impl Window {
             }
         }
     }
-
 }
