@@ -1,6 +1,6 @@
 use std::{cmp, collections::VecDeque, ops::Index, range::Range};
 
-pub type LineIndex = usize;
+use crate::util::LineIndex;
 
 /// A sliding window of line offsets.
 #[derive(Debug)]

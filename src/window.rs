@@ -14,8 +14,19 @@ mod render;
 
 pub type SharedBuffer = Rc<RefCell<Buffer>>;
 
+pub enum LineWrap {
+    Disabled,
+    HardWrap,
+    SoftWrap,
+}
+pub struct WindowConfig {
+    line_numbers: bool,
+    wrap: LineWrap,
+}
+
 pub struct Window {
     buffer: SharedBuffer,
+    config: WindowConfig,
 
     width: u32,
     height: u32,
@@ -24,6 +35,7 @@ pub struct Window {
     col_offset: usize,
 
     rendered: VecDeque<DisplayLine>,
+
 }
 
 pub enum ScrollOp {
@@ -36,9 +48,10 @@ pub enum ScrollOp {
 }
 
 impl Window {
-    pub fn new(buffer: Buffer) -> Self {
+    pub fn new(buffer: Buffer, config: WindowConfig) -> Self {
         Self {
             buffer: Rc::new(RefCell::new(buffer)),
+            config,
             width: 0,
             height: 0,
             byte_offset: 0,
@@ -52,6 +65,10 @@ impl Window {
     }
     pub fn buffer_mut(&self) -> RefMut<Buffer> {
         self.buffer.borrow_mut()
+    }
+
+    pub fn config(&mut self) -> &mut WindowConfig {
+        &mut self.config
     }
 
     pub fn width(&self) -> u32 {

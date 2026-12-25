@@ -16,9 +16,10 @@ use block::{
 };
 use line_window::{LineWindow, Requirement};
 
+use crate::util::LineIndex;
+
 use anyhow::ensure;
 
-pub use line_window::LineIndex;
 
 pub const BYTES_PER_READ: usize = 512;
 
@@ -314,6 +315,7 @@ fn line_from_chunks<'a>(mut chunks: Chunks<'a>) -> Option<Line<'a>> {
 
 pub type Line<'a> = Cow<'a, [u8]>;
 
+#[derive(Debug)]
 pub struct Lines<'a> {
     buffer: &'a Buffer,
     current: usize,

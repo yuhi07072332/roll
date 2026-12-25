@@ -20,6 +20,7 @@ use screen::Screen;
 use search::{Direction, SearchState};
 use terminal::{ScreenSize, TerminalGuard};
 use view::{RenderConfig, View};
+use window::{Window, LineWrap};
 
 use crate::screen::Frame;
 
@@ -99,11 +100,6 @@ impl InputBox {
     }
 }
 
-enum LineWrap {
-    Disabled,
-    HardWrap,
-    SoftWrap,
-}
 
 struct Pager {
     buffer: Buffer,
