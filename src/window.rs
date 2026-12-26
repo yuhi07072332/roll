@@ -31,11 +31,9 @@ pub struct Window {
     width: u32,
     height: u32,
 
-    byte_offset: usize,
-    col_offset: usize,
+    offset: usize,
 
     rendered: VecDeque<DisplayLine>,
-
 }
 
 pub enum ScrollOp {
@@ -54,8 +52,7 @@ impl Window {
             config,
             width: 0,
             height: 0,
-            byte_offset: 0,
-            col_offset: 0,
+            offset: 0,
             rendered: VecDeque::new(),
         }
     }
@@ -84,15 +81,25 @@ impl Window {
     }
 
     pub fn scroll(&mut self, op: ScrollOp) {
+        let line_numbers = self.config.line_numbers;
+
         match op {
+            ScrollOp::Up(n) if line_numbers => {
+                todo!()
+            }
             ScrollOp::Up(n) => {
                 todo!()
             }
+            ScrollOp::Down(n) if line_numbers => todo!(),
             ScrollOp::Down(n) => todo!(),
             ScrollOp::Left(n) => {
                 todo!()
             }
-            ScrollOp::Right(n) => self.col_offset += n,
+            ScrollOp::Right(n) => todo!(),
+            ScrollOp::LineEnd if line_numbers => {
+                todo!()
+            }
+
             ScrollOp::LineEnd => {
                 todo!()
             }

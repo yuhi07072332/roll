@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn buffer_find_lines_from_beginning() -> io::Result<()> {
+    fn buffer_require_indexed_lines_from_beginning() -> io::Result<()> {
         let mut buf = Buffer::test();
 
         let s1 = b"first line\nsecond line\r\nthird line";
@@ -527,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn buffer_find_front_lines() -> io::Result<()> {
+    fn buffer_require_indexed_lines_backward() -> io::Result<()> {
         let mut buf = Buffer::test();
         buf.append(&b"aaaaaaaaaaaaaaa\n".repeat(1024));
 
@@ -551,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn line_across_blocks() -> io::Result<()> {
+    fn buffer_line_across_blocks() -> io::Result<()> {
         let s = b"lorem ipsum dolor sit";
         let begin = BLOCK_SIZE - 10;
 
@@ -566,6 +566,66 @@ mod tests {
         println!("{:?}", buf.line_window);
         let mut lines = buf.require_indexed_lines(Range::from(1..2))?;
         assert_eq!(lines.next().unwrap().1.as_ref(), s);
+
+        Ok(())
+    }
+
+    #[test]
+    fn buffer_require_lines_forward() -> io::Result<()> {
+        let s= b"first line\nsecond line\r\nthird line";
+
+        let mut buf = Buffer::test();
+        buf.append(s);
+
+        fn check_lines(mut lines: Lines<'_>) {
+            assert_eq!(lines.next().unwrap().as_ref(), b"first line");
+            assert_eq!(lines.next().unwrap().as_ref(), b"second line");
+            assert_eq!(lines.next().unwrap().as_ref(), b"third line");
+            assert_matches!(lines.next(), None);
+        }
+        
+        check_lines(buf.require_lines_forward(0, 3)?);
+        check_lines(buf.require_lines_forward(5, 3)?);
+        check_lines(buf.require_lines_forward(5, 10)?);
+
+        let mut lines = buf.require_lines_forward(13, 10)?;
+            assert_eq!(lines.next().unwrap().as_ref(), b"second line");
+            assert_eq!(lines.next().unwrap().as_ref(), b"third line");
+            assert_matches!(lines.next(), None);
+
+        let mut lines = buf.require_lines_forward(25, 10)?;
+            assert_eq!(lines.next().unwrap().as_ref(), b"third line");
+            assert_matches!(lines.next(), None);
+
+        Ok(())
+    }
+
+    #[test]
+    fn buffer_require_lines_backward() -> io::Result<()> {
+        let s= b"first line\nsecond line\r\nthird line";
+
+        let mut buf = Buffer::test();
+        buf.append(s);
+
+        fn check_lines(mut lines: Lines<'_>) {
+            assert_eq!(lines.next().unwrap().as_ref(), b"first line");
+            assert_eq!(lines.next().unwrap().as_ref(), b"second line");
+            assert_eq!(lines.next().unwrap().as_ref(), b"third line");
+            assert_matches!(lines.next(), None);
+        }
+        
+        check_lines(buf.require_lines_backward(s.len(), 3)?);
+        check_lines(buf.require_lines_backward(s.len() - 5, 3)?);
+        check_lines(buf.require_lines_backward(s.len() - 5, 10)?);
+
+        let mut lines = buf.require_lines_backward(12, 10)?;
+            assert_eq!(lines.next().unwrap().as_ref(), b"first line");
+            assert_eq!(lines.next().unwrap().as_ref(), b"second line");
+            assert_matches!(lines.next(), None);
+
+        let mut lines = buf.require_lines_forward(5, 10)?;
+            assert_eq!(lines.next().unwrap().as_ref(), b"first line");
+            assert_matches!(lines.next(), None);
 
         Ok(())
     }
