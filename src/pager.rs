@@ -59,7 +59,7 @@ impl Pager {
         match action {
             Action::PagerQuit => self.should_quit = true,
             Action::Scroll(op) => {
-                todo!()
+                self.window_mut().scroll(op);
             }
             Action::EnterTextInput(input) => {
                 self.text_input = Some(input);

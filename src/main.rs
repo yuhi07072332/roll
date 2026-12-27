@@ -33,7 +33,6 @@ mod screen;
 mod search;
 mod terminal;
 mod util;
-mod view;
 mod window;
 
 fn main() -> ExitCode {

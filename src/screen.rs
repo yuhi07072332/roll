@@ -13,7 +13,7 @@ use crossterm::{
 const FRAME_BUFFER_INIT_CAPACITY: usize = 1024;
 
 use crate::{
-    InputBox, Pager, terminal::ScreenSize, view::View, window::Window,
+    Pager, terminal::ScreenSize, window::Window,
 };
 
 pub struct Frame<'a> {
@@ -208,23 +208,23 @@ fn draw_line(
     // Ok(line_height)
     todo!();
 }
-
-fn draw_input_box(
-    frame_buf: &mut FrameBuf,
-    input_box: &InputBox,
-    size: ScreenSize,
-) -> io::Result<()> {
-    let input: &str = &input_box.input;
-    let prefix = input_box.prefix.as_deref().unwrap_or("");
-    let input_text = truncate_left(input, size.width as usize - 1);
-
-    frame_buf
-        .queue_cmd(cursor::MoveTo(0, size.height.saturating_sub(1)))?
-        .queue_cmd(PrintStyledContent(prefix.cyan()))?
-        .queue(input_text.as_bytes())?;
-
-    Ok(())
-}
+//
+// fn draw_input_box(
+//     frame_buf: &mut FrameBuf,
+//     input_box: &InputBox,
+//     size: ScreenSize,
+// ) -> io::Result<()> {
+//     let input: &str = &input_box.input;
+//     let prefix = input_box.prefix.as_deref().unwrap_or("");
+//     let input_text = truncate_left(input, size.width as usize - 1);
+//
+//     frame_buf
+//         .queue_cmd(cursor::MoveTo(0, size.height.saturating_sub(1)))?
+//         .queue_cmd(PrintStyledContent(prefix.cyan()))?
+//         .queue(input_text.as_bytes())?;
+//
+//     Ok(())
+// }
 
 fn draw_status_line(
     frame_buf: &mut FrameBuf,
