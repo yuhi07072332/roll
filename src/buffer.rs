@@ -1,7 +1,13 @@
 #![allow(dead_code)]
 
 use std::{
-    borrow::Cow, cmp, collections::VecDeque, fs::File, io::{self, Seek, SeekFrom}, path::Path, range::Range,
+    borrow::Cow,
+    cmp,
+    collections::VecDeque,
+    fs::File,
+    io::{self, Seek, SeekFrom},
+    path::Path,
+    range::Range,
 };
 
 use block::{
@@ -11,10 +17,9 @@ use block::{
 };
 use line_window::{LineWindow, Requirement};
 
-use crate::util::LineIndex;
+use crate::util::{Direction, LineIndex};
 
 use anyhow::ensure;
-
 
 pub const BYTES_PER_READ: usize = 512;
 
@@ -38,11 +43,6 @@ pub struct Buffer {
 
     /// A sliding cache of line offsets for [`IndexedLines`].
     line_window: LineWindow,
-}
-
-enum Direction {
-    Forward,
-    Backward,
 }
 
 impl Buffer {
@@ -83,7 +83,7 @@ impl Buffer {
         self.line_window.max_index().saturating_sub(1)
     }
 
-    /// Returns up to `nlines` consecutive lines starting with the line 
+    /// Returns up to `nlines` consecutive lines starting with the line
     /// containing the offset `from`.
     fn require_lines<'a>(
         &'a mut self,
@@ -102,14 +102,18 @@ impl Buffer {
 
         match direction {
             Direction::Forward => {
-                while nlines > 0 && let Some(next) = self.next_line_start(current)? {
+                while nlines > 0
+                    && let Some(next) = self.next_line_start(current)?
+                {
                     self.line_offsets.push_back(next);
                     current = next;
                     nlines -= 1;
                 }
             }
             Direction::Backward => {
-                while nlines > 0 && let Some(prev) = self.prev_line_start(current)? {
+                while nlines > 0
+                    && let Some(prev) = self.prev_line_start(current)?
+                {
                     self.line_offsets.push_front(prev);
                     current = prev;
                     nlines -= 1;
@@ -182,8 +186,6 @@ impl Buffer {
         }
     }
 
-
-
     fn find_line_offset(&mut self, line: LineIndex) -> io::Result<()> {
         while line < self.line_window.first_index() {
             match self.prev_line_start(self.line_window.first_offset())? {
@@ -221,7 +223,7 @@ impl Buffer {
     fn prev_line_start(&mut self, offset: usize) -> io::Result<Option<usize>> {
         match self.line_start(offset)? {
             0 => Ok(None),
-            n => Some(self.line_start(n - 1)).transpose()
+            n => Some(self.line_start(n - 1)).transpose(),
         }
     }
 
@@ -303,9 +305,7 @@ pub struct Lines<'a> {
 }
 
 impl<'a> Lines<'a> {
-    fn new(buffer: &'a Buffer) -> Self {
-        Self { buffer, current: 0 }
-    }
+    fn new(buffer: &'a Buffer) -> Self { Self { buffer, current: 0 } }
 
     pub fn start_offset(&self) -> usize {
         *self.buffer.line_offsets.front().unwrap()
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn buffer_require_lines_forward() -> io::Result<()> {
-        let s= b"first line\nsecond line\r\nthird line";
+        let s = b"first line\nsecond line\r\nthird line";
 
         let mut buf = Buffer::test();
         buf.append(s);
@@ -572,26 +572,26 @@ mod tests {
             assert_eq!(lines.next().unwrap().as_ref(), b"third line");
             assert_matches!(lines.next(), None);
         }
-        
+
         check_lines(buf.require_lines(0, 3, Direction::Forward)?);
         check_lines(buf.require_lines(5, 3, Direction::Forward)?);
         check_lines(buf.require_lines(5, 10, Direction::Forward)?);
 
         let mut lines = buf.require_lines(13, 10, Direction::Forward)?;
-            assert_eq!(lines.next().unwrap().as_ref(), b"second line");
-            assert_eq!(lines.next().unwrap().as_ref(), b"third line");
-            assert_matches!(lines.next(), None);
+        assert_eq!(lines.next().unwrap().as_ref(), b"second line");
+        assert_eq!(lines.next().unwrap().as_ref(), b"third line");
+        assert_matches!(lines.next(), None);
 
         let mut lines = buf.require_lines(25, 10, Direction::Forward)?;
-            assert_eq!(lines.next().unwrap().as_ref(), b"third line");
-            assert_matches!(lines.next(), None);
+        assert_eq!(lines.next().unwrap().as_ref(), b"third line");
+        assert_matches!(lines.next(), None);
 
         Ok(())
     }
 
     #[test]
     fn buffer_require_lines_backward() -> io::Result<()> {
-        let s= b"first line\nsecond line\r\nthird line";
+        let s = b"first line\nsecond line\r\nthird line";
 
         let mut buf = Buffer::test();
         buf.append(s);
@@ -602,19 +602,19 @@ mod tests {
             assert_eq!(lines.next().unwrap().as_ref(), b"third line");
             assert_matches!(lines.next(), None);
         }
-        
+
         check_lines(buf.require_lines(s.len(), 3, Direction::Backward)?);
         check_lines(buf.require_lines(s.len() - 5, 3, Direction::Backward)?);
         check_lines(buf.require_lines(s.len() - 5, 10, Direction::Backward)?);
 
         let mut lines = buf.require_lines(12, 10, Direction::Backward)?;
-            assert_eq!(lines.next().unwrap().as_ref(), b"first line");
-            assert_eq!(lines.next().unwrap().as_ref(), b"second line");
-            assert_matches!(lines.next(), None);
+        assert_eq!(lines.next().unwrap().as_ref(), b"first line");
+        assert_eq!(lines.next().unwrap().as_ref(), b"second line");
+        assert_matches!(lines.next(), None);
 
         let mut lines = buf.require_lines(5, 10, Direction::Backward)?;
-            assert_eq!(lines.next().unwrap().as_ref(), b"first line");
-            assert_matches!(lines.next(), None);
+        assert_eq!(lines.next().unwrap().as_ref(), b"first line");
+        assert_matches!(lines.next(), None);
 
         Ok(())
     }

@@ -54,22 +54,12 @@ impl Block {
         }
     }
 
-    pub fn id(&self) -> usize {
-        self.id
-    }
-    pub fn len(&self) -> usize {
-        self.data.len()
-    }
-    pub fn offset(&self) -> usize {
-        self.id * BLOCK_SIZE
-    }
-    pub fn data(&self) -> &[u8] {
-        &self.data
-    }
+    pub fn id(&self) -> usize { self.id }
+    pub fn len(&self) -> usize { self.data.len() }
+    pub fn offset(&self) -> usize { self.id * BLOCK_SIZE }
+    pub fn data(&self) -> &[u8] { &self.data }
 
-    pub fn is_full(&self) -> bool {
-        self.data.is_full()
-    }
+    pub fn is_full(&self) -> bool { self.data.is_full() }
 
     /// Appends bytes to the block.
     ///
@@ -116,9 +106,7 @@ impl Block {
 
 impl Index<usize> for Block {
     type Output = u8;
-    fn index(&self, index: usize) -> &Self::Output {
-        &self.data[index]
-    }
+    fn index(&self, index: usize) -> &Self::Output { &self.data[index] }
 }
 
 /// LRU block cache

@@ -29,9 +29,7 @@ impl LineWindow {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.offsets.len() < 2
-    }
+    pub fn is_empty(&self) -> bool { self.offsets.len() < 2 }
 
     pub fn offset_at(&self, index: LineIndex) -> Option<usize> {
         self.range().contains(&index).then_some(self[index])
@@ -39,25 +37,17 @@ impl LineWindow {
 
     /// Returns the highest line index ever pushed into the window,
     /// regardless of whether it is still cached.
-    pub fn max_index(&self) -> LineIndex {
-        self.max_index
-    }
+    pub fn max_index(&self) -> LineIndex { self.max_index }
 
-    pub fn first_index(&self) -> LineIndex {
-        self.first_line
-    }
+    pub fn first_index(&self) -> LineIndex { self.first_line }
 
     pub fn last_index(&self) -> LineIndex {
         self.first_line + self.offsets.len() - 1
     }
 
-    pub fn first_offset(&self) -> usize {
-        self[self.first_index()]
-    }
+    pub fn first_offset(&self) -> usize { self[self.first_index()] }
 
-    pub fn last_offset(&self) -> usize {
-        self[self.last_index()]
-    }
+    pub fn last_offset(&self) -> usize { self[self.last_index()] }
 
     pub fn range(&self) -> Range<LineIndex> {
         Range::from(self.first_index()..self.last_index() + 1)
@@ -104,9 +94,7 @@ impl LineWindow {
         self.max_index = cmp::max(self.max_index, self.last_index());
     }
 
-    pub fn pop_back(&mut self) {
-        self.offsets.pop_back();
-    }
+    pub fn pop_back(&mut self) { self.offsets.pop_back(); }
 }
 
 impl Index<LineIndex> for LineWindow {

@@ -43,13 +43,9 @@ impl SearchState {
         })
     }
 
-    pub fn pattern(&self) -> &str {
-        &self.pattern
-    }
+    pub fn pattern(&self) -> &str { &self.pattern }
 
-    pub fn is_done(&self, buffer: &Buffer) -> bool {
-        todo!()
-    }
+    pub fn is_done(&self, buffer: &Buffer) -> bool { todo!() }
 
     pub fn match_at(&self, line_number: usize) -> Option<&MatchLine> {
         self.match_lines.get(&line_number)

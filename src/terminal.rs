@@ -29,9 +29,7 @@ impl TerminalGuard {
 }
 
 impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        let _ = restore_terminal();
-    }
+    fn drop(&mut self) { let _ = restore_terminal(); }
 }
 
 pub fn size() -> io::Result<ScreenSize> {

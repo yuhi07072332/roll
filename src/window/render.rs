@@ -4,9 +4,7 @@ pub struct RenderConfig {
 }
 
 impl Default for RenderConfig {
-    fn default() -> Self {
-        RenderConfig { tab_stop: 4 }
-    }
+    fn default() -> Self { RenderConfig { tab_stop: 4 } }
 }
 
 #[derive(Debug)]

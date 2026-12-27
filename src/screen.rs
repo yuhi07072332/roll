@@ -13,11 +13,7 @@ use crossterm::{
 const FRAME_BUFFER_INIT_CAPACITY: usize = 1024;
 
 use crate::{
-    InputBox,
-    Pager,
-    window::Window,
-    terminal::ScreenSize,
-    view::View,
+    InputBox, Pager, terminal::ScreenSize, view::View, window::Window,
 };
 
 pub struct Frame<'a> {
@@ -274,9 +270,7 @@ impl FrameBuf {
         FrameBuf(Vec::with_capacity(FRAME_BUFFER_INIT_CAPACITY))
     }
 
-    fn get_mut(&mut self) -> &mut Vec<u8> {
-        &mut self.0
-    }
+    fn get_mut(&mut self) -> &mut Vec<u8> { &mut self.0 }
 
     fn queue(&mut self, buf: &[u8]) -> io::Result<&mut Self> {
         self.0.write_all(buf)?;

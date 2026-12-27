@@ -30,17 +30,11 @@ impl View {
         }
     }
 
-    pub fn width(&self) -> usize {
-        self.width
-    }
+    pub fn width(&self) -> usize { self.width }
 
-    pub fn height(&self) -> usize {
-        self.height
-    }
+    pub fn height(&self) -> usize { self.height }
 
-    pub fn line_offset(&self) -> usize {
-        self.line_offset
-    }
+    pub fn line_offset(&self) -> usize { self.line_offset }
 
     pub fn visible_lines(&self) -> impl Iterator<Item = &DisplayLine> {
         self.render_cache.lines(self.line_offset, self.height)
@@ -81,9 +75,7 @@ impl View {
         // self.line_offset = offset;
     }
 
-    pub fn set_col_offset(&mut self, offset: usize) {
-        self.col_offset = offset
-    }
+    pub fn set_col_offset(&mut self, offset: usize) { self.col_offset = offset }
 
     pub fn scroll_lines(&mut self, lines: isize, buffer: &Buffer) {
         self.set_line_offset(
