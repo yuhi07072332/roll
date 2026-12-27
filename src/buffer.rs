@@ -93,11 +93,20 @@ impl Buffer {
     ) -> io::Result<Lines<'a>> {
         self.line_offsets.clear();
 
-        let mut current = {
-            let start = self.line_start(from)?;
-            self.line_offsets.push_back(start);
-            nlines -= 1;
-            start
+        let mut current = match direction {
+            Direction::Forward => {
+                let start = self.line_start(from)?;
+                self.line_offsets.push_back(start);
+                start
+            }
+            Direction::Backward => {
+                let end = self.next_line_start(from)?.unwrap_or(self.len);
+                let start = self.line_start(from)?;
+                self.line_offsets.push_front(end);
+                self.line_offsets.push_front(start);
+                nlines -= 1;
+                start
+            }
         };
 
         match direction {
@@ -576,6 +585,7 @@ mod tests {
         check_lines(buf.require_lines(0, 3, Direction::Forward)?);
         check_lines(buf.require_lines(5, 3, Direction::Forward)?);
         check_lines(buf.require_lines(5, 10, Direction::Forward)?);
+        check_lines(buf.require_lines(10, 10, Direction::Forward)?);
 
         let mut lines = buf.require_lines(13, 10, Direction::Forward)?;
         assert_eq!(lines.next().unwrap().as_ref(), b"second line");
@@ -597,6 +607,7 @@ mod tests {
         buf.append(s);
 
         fn check_lines(mut lines: Lines<'_>) {
+            println!("lines: {} -> {}", lines.start_offset(), lines.end_offset());
             assert_eq!(lines.next().unwrap().as_ref(), b"first line");
             assert_eq!(lines.next().unwrap().as_ref(), b"second line");
             assert_eq!(lines.next().unwrap().as_ref(), b"third line");
