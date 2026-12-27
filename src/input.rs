@@ -7,9 +7,7 @@ pub enum Key {
 
     Sp(SpecialKey),
 
-    #[allow(dead_code)]
     Ctrl(SpecialKey),
-    #[allow(dead_code)]
     Shift(SpecialKey),
 
     Unknown,

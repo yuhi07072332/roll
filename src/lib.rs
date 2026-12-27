@@ -19,10 +19,9 @@ use input::{Key, SpecialKey::*};
 use screen::Screen;
 use search::{Direction, SearchState};
 use terminal::{ScreenSize, TerminalGuard};
-use view::{RenderConfig, View};
 use window::{Window, LineWrap};
 
-use crate::screen::Frame;
+use crate::{screen::Frame, window::WindowConfig};
 
 pub mod log;
 
@@ -100,19 +99,34 @@ impl InputBox {
     }
 }
 
-
 struct Pager {
-    buffer: Buffer,
-    view: View,
+    windows: Vec<Window>,
+    window_focus: usize,
+
     screen_width: usize,
     screen_height: usize,
-    search_state: Option<SearchState>,
-    should_quit: bool,
-    bottom_line: String,
 
-    dl_config: RenderConfig,
-    line_numbers: bool,
-    wrap: LineWrap,
+    should_quit: bool,
+}
+
+impl Pager {
+    fn new(window: Window, ScreenSize { width, height }: ScreenSize) -> Self {
+        Self {
+            windows: vec![window],
+            window_focus: 0,
+            screen_width: width as usize,
+            screen_height: height as usize,
+            should_quit: false
+        }
+    }
+
+    fn window(&self) -> &Window {
+        &self.windows[self.window_focus]
+    }
+
+    fn window_mut(&mut self) -> &mut Window {
+        &mut self.windows[self.window_focus]
+    }
 }
 
 fn print_buffer(_buffer: &Buffer) -> io::Result<()> {
@@ -151,20 +165,17 @@ pub fn init() -> anyhow::Result<()> {
         LineWrap::Disabled
     };
 
-    let ScreenSize { width, height } = terminal::size()?;
+    let screen_size =  terminal::size()?;
 
-    let pager = Pager {
-        buffer,
-        view: View::new(),
-        screen_width: width as usize,
-        screen_height: height as usize,
-        search_state: None,
-        should_quit: false,
-        bottom_line: String::new(),
-        dl_config: RenderConfig { tab_stop: 4 },
+    let window_config = WindowConfig {
         line_numbers: args.line_numbers,
-        wrap,
+        wrap
     };
+
+    let pager = Pager::new(
+        Window::new(buffer, window_config),
+        screen_size,
+    );
 
     run_loop(pager, rx)?;
 
@@ -209,25 +220,17 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
     let mut mode = Mode::Normal;
 
     while !pager.should_quit {
-        resize_view(&mut pager);
-        pager
-            .view
-            .ensure_visible_lines(&pager.buffer, &pager.dl_config);
-
         let frame = Frame {
             width: pager.screen_width,
             height: pager.screen_height,
-            buffer: &pager.buffer,
-            view: &pager.view,
-            bottom_line: &pager.bottom_line,
+            window: &pager.window(),
             is_input_mode: matches!(mode, Mode::Input(_)),
         };
 
         screen.draw_frame(&frame)?;
-
         match receiver.recv()? {
             Event::BufferRead { n, bytes } => {
-                pager.buffer.on_buffer_read(n, bytes);
+                pager.window().buffer_mut().on_buffer_read(n, bytes);
             }
             Event::Terminal(TermEvent::Resize(width, height)) => {
                 pager.screen_width = width as usize;
@@ -238,25 +241,13 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
                 mode = handle_input(e, &mut pager, mode)?;
             }
             Event::BufferEof => {
-                pager.buffer.on_buffer_eof();
+                pager.window().buffer_mut().on_buffer_eof();
             }
             _ => (),
         }
     }
 
     Ok(())
-}
-
-fn resize_view(pager: &mut Pager) {
-    let width = if pager.line_numbers {
-        pager
-            .screen_width
-            .saturating_sub(pager.buffer.line_number_width() as usize + 1)
-    } else {
-        pager.screen_width as usize
-    };
-    let height = (pager.screen_height as usize).saturating_sub(1);
-    pager.view.set_size(width, height, &pager.buffer);
 }
 
 fn handle_input(

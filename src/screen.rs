@@ -13,16 +13,18 @@ use crossterm::{
 const FRAME_BUFFER_INIT_CAPACITY: usize = 1024;
 
 use crate::{
-    InputBox, Pager, buffer::Buffer, terminal::ScreenSize, view::View,
+    InputBox,
+    Pager,
+    window::Window,
+    terminal::ScreenSize,
+    view::View,
 };
 
 pub struct Frame<'a> {
     pub width: usize,
     pub height: usize,
+    pub window: &'a Window,
 
-    pub buffer: &'a Buffer,
-    pub view: &'a View,
-    pub bottom_line: &'a str,
     pub is_input_mode: bool,
 }
 

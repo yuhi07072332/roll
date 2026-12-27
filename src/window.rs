@@ -20,13 +20,14 @@ pub enum LineWrap {
     SoftWrap,
 }
 pub struct WindowConfig {
-    line_numbers: bool,
-    wrap: LineWrap,
+    pub line_numbers: bool,
+    pub wrap: LineWrap,
 }
 
 pub struct Window {
     buffer: SharedBuffer,
     config: WindowConfig,
+    message: String,
 
     width: u32,
     height: u32,
@@ -47,9 +48,13 @@ pub enum ScrollOp {
 
 impl Window {
     pub fn new(buffer: Buffer, config: WindowConfig) -> Self {
+        let buffer = Rc::new(RefCell::new(buffer));
+        let message = buffer.borrow().source_name().to_owned();
+
         Self {
-            buffer: Rc::new(RefCell::new(buffer)),
+            buffer,
             config,
+            message,
             width: 0,
             height: 0,
             offset: 0,
@@ -82,13 +87,12 @@ impl Window {
 
     pub fn scroll(&mut self, op: ScrollOp) {
         let line_numbers = self.config.line_numbers;
+        let buffer = self.buffer_mut();
 
         match op {
             ScrollOp::Up(n) if line_numbers => {
-                todo!()
             }
             ScrollOp::Up(n) => {
-                todo!()
             }
             ScrollOp::Down(n) if line_numbers => todo!(),
             ScrollOp::Down(n) => todo!(),
