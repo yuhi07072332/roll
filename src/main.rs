@@ -1,6 +1,5 @@
 use std::{
-    fmt::Display,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::PathBuf,
     process::ExitCode,
     sync::mpsc::{self, Receiver, Sender},
@@ -12,19 +11,16 @@ use anyhow::{Context, bail};
 use clap::Parser;
 
 use crossterm::{
-    event::{self, Event as TermEvent, MouseEvent, MouseEventKind},
+    event::{self, Event as TermEvent},
     style::{Color, Stylize},
     tty::IsTty,
 };
 
 use buffer::{BYTES_PER_READ, Buffer};
-use pager::Pager;
-use screen::Screen;
-use search::{Direction, SearchState};
-use terminal::{ScreenSize, TerminalGuard};
-use window::{LineWrap, Window};
-
-use crate::{input::Action, screen::Frame, window::WindowConfig};
+use pager::{Pager};
+use screen::{Screen, Frame};
+use terminal::TerminalGuard;
+use window::{LineWrap, Window, WindowConfig};
 
 pub mod log;
 
@@ -43,20 +39,19 @@ fn main() -> ExitCode {
     log::init_logger();
 
     if let Err(err) = init() {
-        print_error(err);
+        eprintln!("{} {err}", "error:".with(Color::Red).bold());
         return ExitCode::FAILURE;
     }
 
     ExitCode::SUCCESS
 }
 
-pub fn print_error(message: impl Display) {
-    eprintln!("{} {message}", "error:".with(Color::Red).bold());
-}
-
 #[derive(Parser, Debug)]
-#[command(name = "roll")]
-#[command(version = "0.1.0")]
+#[command(
+    name = "roll",
+    version = "0.1.0",
+    about = "simple terminal pager"
+)]
 struct Args {
     #[arg(short = 'F', long)]
     quit_if_one_screen: bool, // TODO:
@@ -64,7 +59,11 @@ struct Args {
     #[arg(short = 'n', long)]
     line_numbers: bool,
 
-    #[arg(short = 'w', long)]
+    #[arg(
+        short = 'w',
+        long,
+        conflicts_with("hard_wrap")
+    )]
     soft_wrap: bool,
 
     #[arg(short = 'W', long)]
@@ -78,45 +77,6 @@ enum Event {
     Terminal(TermEvent),
     BufferRead { n: usize, bytes: Box<[u8]> },
     BufferEof,
-}
-
-enum Mode {
-    Normal,
-    Input(InputBox),
-}
-
-enum InputAction {
-    Search(Direction),
-}
-
-enum InputResult {
-    Continue(InputBox),
-    Cancel,
-    Submit { input: String, action: InputAction },
-}
-
-struct InputBox {
-    input: String,
-    prefix: Option<String>,
-    action: InputAction,
-}
-
-impl InputBox {
-    fn new(action: InputAction) -> InputBox {
-        InputBox {
-            input: String::new(),
-            prefix: None,
-            action,
-        }
-    }
-
-    fn prefix(self, prefix: String) -> Self {
-        InputBox {
-            input: self.input,
-            prefix: Some(prefix),
-            action: self.action,
-        }
-    }
 }
 
 pub fn init() -> anyhow::Result<()> {
@@ -204,7 +164,7 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
     let _terminal = TerminalGuard::init()?;
     let mut screen = Screen::new();
 
-    while !pager.should_quit {
+    while !pager.should_quit() {
         let frame = Frame {
             width: pager.screen_width,
             height: pager.screen_height,
@@ -221,12 +181,8 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
                 pager.screen_height = height as usize;
             }
             Event::Terminal(ev) => { 
-                if let Some(action) = input::on_user_input_event(
-                    ev,
-                    &mut pager.mode,
-                    pager.text_input.as_mut()
-                ) {
-                    handle_action(&mut pager, action)
+                if let Some(action) = input::on_user_input_event(ev, pager.mode()) {
+                    pager.handle_action(action)
                 }
             }
             Event::BufferEof => {
@@ -238,6 +194,3 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn handle_action(pager: &mut Pager, action: Action) {
-
-}

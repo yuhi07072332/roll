@@ -5,30 +5,35 @@ use crossterm::event::{
 
 use SpecialKey::*;
 
-use crate::{pager::Mode, util::Direction, window::ScrollOp};
+use crate::{util::Direction, window::ScrollOp};
 
 pub enum Action {
     PagerQuit,
-    PagerInputMode,
 
     Scroll(ScrollOp),
 
+    EnterTextInput(TextInput),
     ExitTextInput,
 
-    EnterSearchInput(TextInput),
     EnterSearch(Direction),
     ExitSearch,
     NextMatch,
     PrevMatch,
 }
 
+pub enum Mode<'a> {
+    Normal,
+    TextInput(&'a mut TextInput),
+    Search,
+}
+
+
 pub fn on_user_input_event(
     ev: Event,
-    mode: &Mode,
-    text_input: Option<&mut TextInput>,
+    mode: Mode,
 ) -> Option<Action> {
     match ev {
-        Event::Key(key) => on_key_event(Key::new(key), mode, text_input),
+        Event::Key(key) => on_key_event(Key::new(key), mode),
         Event::Mouse(mouse) => on_mouse_event(mouse, mode),
         _ => None,
     }
@@ -86,8 +91,7 @@ impl TextInput {
 
 fn on_key_event(
     key: Key,
-    mode: &Mode,
-    text_input: Option<&mut TextInput>,
+    mode: Mode,
 ) -> Option<Action> {
     Some(match (mode, key) {
         (Mode::Normal | Mode::Search, Key::Char('q')) => Action::PagerQuit,
@@ -138,19 +142,19 @@ fn on_key_event(
         }
 
         /* _____ Text Input _____*/
-        (Mode::TextInput, key) if let Some(text_input) = text_input => {
-            return text_input.on_key_event(key)
+        (Mode::TextInput(input), key) => {
+            return input.on_key_event(key)
         }
 
         /* _____ Search _____ */
         (Mode::Normal | Mode::Search, Key::Char('/')) => {
-            Action::EnterSearchInput(
+            Action::EnterTextInput(
                 TextInput::with_search(Direction::Forward)
             )
         }
 
         (Mode::Normal | Mode::Search, Key::Char('?')) => {
-            Action::EnterSearchInput(
+            Action::EnterTextInput(
                 TextInput::with_search(Direction::Backward)
             )
         }
@@ -164,7 +168,7 @@ fn on_key_event(
 }
 
 
-fn on_mouse_event(mouse: MouseEvent, mode: &Mode) -> Option<Action> {
+fn on_mouse_event(mouse: MouseEvent, mode: Mode) -> Option<Action> {
     let MouseEvent { kind, .. } = mouse;
 
     Some(match (mode, kind) {
