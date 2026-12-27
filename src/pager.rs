@@ -1,8 +1,9 @@
 use crate::{
-    input::{Action, Mode, TextInput},
+    input::{Mode, TextInput},
     search::SearchState,
     terminal::ScreenSize,
-    window::Window,
+    util::Direction,
+    window::{ScrollOp, Window},
 };
 
 pub struct Pager {
@@ -16,6 +17,20 @@ pub struct Pager {
     search_state: Option<SearchState>,
 
     should_quit: bool,
+}
+
+pub enum PagerAction {
+    PagerQuit,
+
+    Scroll(ScrollOp),
+
+    EnterTextInput(TextInput),
+    ExitTextInput,
+
+    EnterSearch(Direction),
+    ExitSearch,
+    NextMatch,
+    PrevMatch,
 }
 
 impl Pager {
@@ -60,20 +75,20 @@ impl Pager {
         }
     }
 
-    pub fn handle_action(&mut self, action: Action) {
+    pub fn handle_action(&mut self, action: PagerAction) {
         match action {
-            Action::PagerQuit => self.should_quit = true,
-            Action::Scroll(op) => self.window_mut().scroll(op),
-            Action::EnterTextInput(input) => self.text_input = Some(input),
-            Action::ExitTextInput => self.text_input = None,
-            Action::EnterSearch(dir) => {
+            PagerAction::PagerQuit => self.should_quit = true,
+            PagerAction::Scroll(op) => self.window_mut().scroll(op),
+            PagerAction::EnterTextInput(input) => self.text_input = Some(input),
+            PagerAction::ExitTextInput => self.text_input = None,
+            PagerAction::EnterSearch(dir) => {
                 todo!()
             }
-            Action::ExitSearch => self.search_state = None,
-            Action::NextMatch => {
+            PagerAction::ExitSearch => self.search_state = None,
+            PagerAction::NextMatch => {
                 todo!()
             }
-            Action::PrevMatch => {
+            PagerAction::PrevMatch => {
                 todo!()
             }
         }

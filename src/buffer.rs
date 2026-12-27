@@ -607,7 +607,6 @@ mod tests {
         buf.append(s);
 
         fn check_lines(mut lines: Lines<'_>) {
-            println!("lines: {} -> {}", lines.start_offset(), lines.end_offset());
             assert_eq!(lines.next().unwrap().as_ref(), b"first line");
             assert_eq!(lines.next().unwrap().as_ref(), b"second line");
             assert_eq!(lines.next().unwrap().as_ref(), b"third line");
