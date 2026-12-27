@@ -7,11 +7,11 @@ pub struct Pager {
     windows: Vec<Window>,
     active_window: usize,
 
-    pub screen_width: usize,
-    pub screen_height: usize,
+    screen_width: usize,
+    screen_height: usize,
 
-    pub text_input: Option<TextInput>,
-    pub search_state: Option<SearchState>,
+    text_input: Option<TextInput>,
+    search_state: Option<SearchState>,
 
     should_quit: bool,
 }
@@ -33,11 +33,16 @@ impl Pager {
     }
 
     pub fn should_quit(&self) -> bool { self.should_quit }
-
+    pub fn screen_width(&self) -> usize { self.screen_width }
+    pub fn screen_height(&self) -> usize { self.screen_height }
     pub fn window(&self) -> &Window { &self.windows[self.active_window] }
-
     pub fn window_mut(&mut self) -> &mut Window {
         &mut self.windows[self.active_window]
+    }
+
+    pub fn set_screen_size(&mut self, ScreenSize { width, height}: ScreenSize) {
+        self.screen_width = width as usize;
+        self.screen_height = height as usize;
     }
 
     pub fn mode<'a>(&'a mut self) -> Mode<'a> {

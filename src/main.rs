@@ -22,6 +22,8 @@ use screen::{Screen, Frame};
 use terminal::TerminalGuard;
 use window::{LineWrap, Window, WindowConfig};
 
+use crate::terminal::ScreenSize;
+
 pub mod log;
 
 mod buffer;
@@ -166,8 +168,8 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
 
     while !pager.should_quit() {
         let frame = Frame {
-            width: pager.screen_width,
-            height: pager.screen_height,
+            width: pager.screen_width(),
+            height: pager.screen_height(),
             window: &pager.window(),
         };
 
@@ -177,8 +179,7 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
                 pager.window().buffer_mut().on_buffer_read(n, bytes);
             }
             Event::Terminal(TermEvent::Resize(width, height)) => {
-                pager.screen_width = width as usize;
-                pager.screen_height = height as usize;
+                pager.set_screen_size(ScreenSize { width, height});
             }
             Event::Terminal(ev) => { 
                 if let Some(action) = input::on_user_input_event(ev, pager.mode()) {
