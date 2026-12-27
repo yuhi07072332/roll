@@ -17,8 +17,8 @@ use crossterm::{
 };
 
 use buffer::{BYTES_PER_READ, Buffer};
-use pager::{Pager};
-use screen::{Screen, Frame};
+use pager::Pager;
+use screen::{Frame, Screen};
 use terminal::TerminalGuard;
 use window::{LineWrap, Window, WindowConfig};
 
@@ -48,11 +48,7 @@ fn main() -> ExitCode {
 }
 
 #[derive(Parser, Debug)]
-#[command(
-    name = "roll",
-    version = "0.1.0",
-    about = "simple terminal pager"
-)]
+#[command(name = "roll", version = "0.1.0", about = "simple terminal pager")]
 struct Args {
     #[arg(short = 'F', long)]
     quit_if_one_screen: bool, // TODO:
@@ -60,11 +56,7 @@ struct Args {
     #[arg(short = 'n', long)]
     line_numbers: bool,
 
-    #[arg(
-        short = 'w',
-        long,
-        conflicts_with("hard_wrap")
-    )]
+    #[arg(short = 'w', long, conflicts_with("hard_wrap"))]
     soft_wrap: bool,
 
     #[arg(short = 'W', long)]
@@ -169,7 +161,7 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
         let frame = Frame {
             width: pager.screen_width(),
             height: pager.screen_height(),
-            window: &pager.window(),
+            window: pager.window(),
         };
 
         screen.draw_frame(&frame)?;
@@ -178,10 +170,12 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
                 pager.window().buffer_mut().on_buffer_read(n, bytes);
             }
             Event::Terminal(TermEvent::Resize(width, height)) => {
-                pager.set_screen_size(ScreenSize { width, height});
+                pager.set_screen_size(ScreenSize { width, height });
             }
-            Event::Terminal(ev) => { 
-                if let Some(action) = input::on_user_input_event(ev, pager.mode()) {
+            Event::Terminal(ev) => {
+                if let Some(action) =
+                    input::on_user_input_event(ev, pager.mode())
+                {
                     pager.handle_action(action)
                 }
             }
@@ -193,4 +187,3 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
 
     Ok(())
 }
-

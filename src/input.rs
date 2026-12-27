@@ -27,11 +27,7 @@ pub enum Mode<'a> {
     Search,
 }
 
-
-pub fn on_user_input_event(
-    ev: Event,
-    mode: Mode,
-) -> Option<Action> {
+pub fn on_user_input_event(ev: Event, mode: Mode) -> Option<Action> {
     match ev {
         Event::Key(key) => on_key_event(Key::new(key), mode),
         Event::Mouse(mouse) => on_mouse_event(mouse, mode),
@@ -53,7 +49,7 @@ impl TextInput {
     fn with_search(dir: Direction) -> Self {
         let prefix = match dir {
             Direction::Forward => "/",
-            Direction::Backward => "?"
+            Direction::Backward => "?",
         };
         Self::new(TextInputAction::Search(dir), Some(prefix.into()))
     }
@@ -62,13 +58,13 @@ impl TextInput {
         Self {
             content: String::new(),
             prefix,
-            action
+            action,
         }
     }
 
     fn on_input_submit(&self) -> Action {
         match &self.action {
-            TextInputAction::Search(dir) => Action::EnterSearch(*dir)
+            TextInputAction::Search(dir) => Action::EnterSearch(*dir),
         }
     }
 
@@ -76,9 +72,11 @@ impl TextInput {
         match key {
             Key::Sp(Enter) => Some(self.on_input_submit()),
             Key::Sp(Esc) => Some(Action::ExitTextInput),
-            Key::Sp(Backspace) => {
-                self.content.pop().is_none().then_some(Action::ExitTextInput)
-            }
+            Key::Sp(Backspace) => self
+                .content
+                .pop()
+                .is_none()
+                .then_some(Action::ExitTextInput),
             Key::Char(c) => {
                 self.content.push(c);
                 None
@@ -86,13 +84,9 @@ impl TextInput {
             _ => None,
         }
     }
-
 }
 
-fn on_key_event(
-    key: Key,
-    mode: Mode,
-) -> Option<Action> {
+fn on_key_event(key: Key, mode: Mode) -> Option<Action> {
     Some(match (mode, key) {
         (Mode::Normal | Mode::Search, Key::Char('q')) => Action::PagerQuit,
         (Mode::Normal, Key::Sp(Esc)) => Action::PagerQuit,
@@ -120,10 +114,9 @@ fn on_key_event(
             Key::CtrlChar('d') | Key::Sp(PageDown),
         ) => Action::Scroll(ScrollOp::PageDown),
 
-        (
-            Mode::Normal | Mode::Search,
-            Key::CtrlChar('u') | Key::Sp(PageUp),
-        ) => Action::Scroll(ScrollOp::PageUp),
+        (Mode::Normal | Mode::Search, Key::CtrlChar('u') | Key::Sp(PageUp)) => {
+            Action::Scroll(ScrollOp::PageUp)
+        }
 
         (Mode::Normal | Mode::Search, Key::Sp(Home)) => {
             Action::Scroll(ScrollOp::ColBegin)
@@ -142,21 +135,15 @@ fn on_key_event(
         }
 
         /* _____ Text Input _____*/
-        (Mode::TextInput(input), key) => {
-            return input.on_key_event(key)
-        }
+        (Mode::TextInput(input), key) => return input.on_key_event(key),
 
         /* _____ Search _____ */
         (Mode::Normal | Mode::Search, Key::Char('/')) => {
-            Action::EnterTextInput(
-                TextInput::with_search(Direction::Forward)
-            )
+            Action::EnterTextInput(TextInput::with_search(Direction::Forward))
         }
 
         (Mode::Normal | Mode::Search, Key::Char('?')) => {
-            Action::EnterTextInput(
-                TextInput::with_search(Direction::Backward)
-            )
+            Action::EnterTextInput(TextInput::with_search(Direction::Backward))
         }
 
         (Mode::Search, Key::Char('n')) => Action::NextMatch,
@@ -166,7 +153,6 @@ fn on_key_event(
         _ => return None,
     })
 }
-
 
 fn on_mouse_event(mouse: MouseEvent, mode: Mode) -> Option<Action> {
     let MouseEvent { kind, .. } = mouse;

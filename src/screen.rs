@@ -12,9 +12,7 @@ use crossterm::{
 
 const FRAME_BUFFER_INIT_CAPACITY: usize = 1024;
 
-use crate::{
-    Pager, terminal::ScreenSize, window::Window,
-};
+use crate::{Pager, terminal::ScreenSize, window::Window};
 
 pub struct Frame<'a> {
     pub width: usize,

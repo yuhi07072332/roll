@@ -1,6 +1,8 @@
 use crate::{
-    input::{Action, Mode, TextInput}, search::SearchState, terminal::ScreenSize, window::Window,
-
+    input::{Action, Mode, TextInput},
+    search::SearchState,
+    terminal::ScreenSize,
+    window::Window,
 };
 
 pub struct Pager {
@@ -40,7 +42,10 @@ impl Pager {
         &mut self.windows[self.active_window]
     }
 
-    pub fn set_screen_size(&mut self, ScreenSize { width, height}: ScreenSize) {
+    pub fn set_screen_size(
+        &mut self,
+        ScreenSize { width, height }: ScreenSize,
+    ) {
         self.screen_width = width as usize;
         self.screen_height = height as usize;
     }
@@ -48,7 +53,7 @@ impl Pager {
     pub fn mode<'a>(&'a mut self) -> Mode<'a> {
         if let Some(text_input) = &mut self.text_input {
             Mode::TextInput(text_input)
-        } else if let Some(_) = &self.search_state {
+        } else if self.search_state.is_some() {
             Mode::Search
         } else {
             Mode::Normal
@@ -58,21 +63,13 @@ impl Pager {
     pub fn handle_action(&mut self, action: Action) {
         match action {
             Action::PagerQuit => self.should_quit = true,
-            Action::Scroll(op) => {
-                self.window_mut().scroll(op);
-            }
-            Action::EnterTextInput(input) => {
-                self.text_input = Some(input);
-            }
-            Action::ExitTextInput => {
-                self.text_input = None;
-            }
+            Action::Scroll(op) => self.window_mut().scroll(op),
+            Action::EnterTextInput(input) => self.text_input = Some(input),
+            Action::ExitTextInput => self.text_input = None,
             Action::EnterSearch(dir) => {
                 todo!()
             }
-            Action::ExitSearch => {
-                self.search_state = None;
-            }
+            Action::ExitSearch => self.search_state = None,
             Action::NextMatch => {
                 todo!()
             }
@@ -82,4 +79,3 @@ impl Pager {
         }
     }
 }
-
