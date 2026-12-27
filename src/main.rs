@@ -18,14 +18,13 @@ use crossterm::{
 };
 
 use buffer::{BYTES_PER_READ, Buffer};
-use input::{Key, SpecialKey::*};
 use pager::Pager;
 use screen::Screen;
 use search::{Direction, SearchState};
 use terminal::{ScreenSize, TerminalGuard};
 use window::{LineWrap, Window};
 
-use crate::{screen::Frame, window::WindowConfig};
+use crate::{input::Action, screen::Frame, window::WindowConfig};
 
 pub mod log;
 
@@ -204,14 +203,12 @@ fn read_terminal_event(tx: Sender<Event>) -> anyhow::Result<()> {
 fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
     let _terminal = TerminalGuard::init()?;
     let mut screen = Screen::new();
-    let mut mode = Mode::Normal;
 
     while !pager.should_quit {
         let frame = Frame {
             width: pager.screen_width,
             height: pager.screen_height,
             window: &pager.window(),
-            is_input_mode: matches!(mode, Mode::Input(_)),
         };
 
         screen.draw_frame(&frame)?;
@@ -223,188 +220,24 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
                 pager.screen_width = width as usize;
                 pager.screen_height = height as usize;
             }
-            Event::Terminal(e @ TermEvent::Key(_))
-            | Event::Terminal(e @ TermEvent::Mouse(_)) => {
-                mode = handle_input(e, &mut pager, mode)?;
+            Event::Terminal(ev) => { 
+                if let Some(action) = input::on_user_input_event(
+                    ev,
+                    &mut pager.mode,
+                    pager.text_input.as_mut()
+                ) {
+                    handle_action(&mut pager, action)
+                }
             }
             Event::BufferEof => {
                 pager.window().buffer_mut().on_buffer_eof();
             }
-            _ => (),
         }
     }
 
     Ok(())
 }
 
-fn handle_input(
-    event: TermEvent,
-    pager: &mut Pager,
-    mode: Mode,
-) -> anyhow::Result<Mode> {
-    match mode {
-        Mode::Normal if pager.search_state.is_some() => {
-            let mode = handle_normal_input(&event, pager, mode);
-            if let Mode::Normal = mode {
-                handle_search_input(event, pager);
-            }
-            Ok(mode)
-        }
-        Mode::Normal => Ok(handle_normal_input(&event, pager, mode)),
-        Mode::Input(input_box) => {
-            match handle_inputbox_input(event, input_box) {
-                InputResult::Continue(input_box) => Ok(Mode::Input(input_box)),
-                InputResult::Cancel => Ok(Mode::Normal),
-                InputResult::Submit { input, action } => {
-                    let result = on_input_submit(input, action, pager)?;
-                    Ok(result)
-                }
-            }
-        }
-    }
-}
+fn handle_action(pager: &mut Pager, action: Action) {
 
-fn on_input_submit(
-    input: String,
-    action: InputAction,
-    pager: &mut Pager,
-) -> anyhow::Result<Mode> {
-    match action {
-        InputAction::Search(direction) => {
-            let mut state = SearchState::new(input, direction)?;
-            state.search_from(pager.view.line_offset(), &pager.buffer)?;
-            if let Some((n, _)) =
-                state.next_match_from(pager.view.line_offset(), &pager.buffer)
-            {
-                pager.view.set_line_offset(*n, &pager.buffer);
-            }
-            pager.search_state = Some(state);
-            Ok(Mode::Normal)
-        }
-    }
-}
-
-fn handle_normal_input(
-    event: &TermEvent,
-    pager: &mut Pager,
-    mode: Mode,
-) -> Mode {
-    let Pager { buffer, view, .. } = pager;
-
-    let half_page = view.height() as isize / 2;
-
-    match *event {
-        TermEvent::Key(key_event) => match Key::new(key_event) {
-            Key::Char('q') => pager.should_quit = true,
-            Key::Sp(Esc) if pager.search_state.is_none() => {
-                pager.should_quit = true
-            }
-
-            Key::Char('j') | Key::Sp(Down) | Key::Sp(Enter) => {
-                view.scroll_lines_clamp(1, buffer)
-            }
-
-            Key::Char('k') | Key::Sp(Up) => view.scroll_lines_clamp(-1, buffer),
-
-            Key::Char('l') | Key::Sp(Right) => view.scroll_cols_clamp(1),
-            Key::Char('h') | Key::Sp(Left) => view.scroll_cols_clamp(-1),
-
-            Key::CtrlChar('d') | Key::Sp(PageDown) => {
-                view.scroll_lines_clamp(half_page, buffer)
-            }
-            Key::CtrlChar('u') | Key::Sp(PageUp) => {
-                view.scroll_lines_clamp(-half_page, buffer)
-            }
-
-            Key::Sp(Home) => view.set_col_offset(0),
-            Key::Sp(End) => view.scroll_to_col_end(),
-            Key::Char('g') => view.set_line_offset(0, buffer),
-            Key::Char('G') => view.scroll_to_line_end(buffer),
-
-            Key::Char('/') => {
-                return Mode::Input(
-                    InputBox::new(InputAction::Search(Direction::Forward))
-                        .prefix(String::from("/")),
-                );
-            }
-
-            Key::Char('?') => {
-                return Mode::Input(
-                    InputBox::new(InputAction::Search(Direction::Backward))
-                        .prefix(String::from("?")),
-                );
-            }
-
-            _ => (),
-        },
-
-        TermEvent::Mouse(MouseEvent { kind, .. }) => match kind {
-            MouseEventKind::ScrollDown => view.scroll_lines_clamp(3, buffer),
-            MouseEventKind::ScrollUp => view.scroll_lines_clamp(-3, buffer),
-            _ => (),
-        },
-        _ => (),
-    }
-
-    mode
-}
-
-fn handle_inputbox_input(
-    event: TermEvent,
-    mut input_box: InputBox,
-) -> InputResult {
-    let TermEvent::Key(key) = event else {
-        return InputResult::Continue(input_box);
-    };
-
-    match Key::new(key) {
-        Key::Sp(Enter) => {
-            return InputResult::Submit {
-                input: input_box.input,
-                action: input_box.action,
-            };
-        }
-        Key::Sp(Esc) => return InputResult::Cancel,
-        Key::Sp(Backspace) => {
-            if input_box.input.pop().is_none() {
-                return InputResult::Cancel;
-            }
-        }
-        Key::Char(c) => {
-            input_box.input.push(c);
-        }
-        _ => (),
-    }
-
-    InputResult::Continue(input_box)
-}
-
-fn handle_search_input(event: TermEvent, pager: &mut Pager) {
-    let TermEvent::Key(key) = event else {
-        return;
-    };
-
-    let Pager { view, buffer, .. } = pager;
-    let state = pager.search_state.as_mut().unwrap();
-
-    match Key::new(key) {
-        Key::Char('n') => {
-            if let Some((n, _)) =
-                state.next_match_from(view.line_offset(), buffer)
-            {
-                view.set_line_offset(*n, buffer);
-            }
-        }
-        Key::Char('p') => {
-            if let Some((n, _)) =
-                state.prev_match_from(view.line_offset(), buffer)
-            {
-                view.set_line_offset(*n, buffer);
-            }
-        }
-        Key::Sp(Esc) => {
-            pager.search_state = None;
-        }
-        _ => (),
-    }
 }

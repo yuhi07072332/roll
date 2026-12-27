@@ -20,8 +20,6 @@ pub struct Frame<'a> {
     pub width: usize,
     pub height: usize,
     pub window: &'a Window,
-
-    pub is_input_mode: bool,
 }
 
 pub struct Screen {
