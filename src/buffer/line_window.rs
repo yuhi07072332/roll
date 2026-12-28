@@ -1,12 +1,12 @@
-use std::{cmp, collections::VecDeque, ops::Index, range::Range};
+use std::{cmp, ops::Index, range::Range};
 
-use crate::util::LineIndex;
+use crate::util::{LineIndex, BoundedDeque};
 
 /// A sliding window of line offsets.
 #[derive(Debug)]
 pub(super) struct LineWindow {
     first_line: LineIndex,
-    offsets: VecDeque<usize>,
+    offsets: BoundedDeque<usize>,
     max_index: usize,
 }
 
@@ -20,7 +20,7 @@ impl LineWindow {
     const WINDOW_SIZE_MAX: usize = 513;
 
     pub fn new() -> Self {
-        let mut offsets = VecDeque::with_capacity(Self::WINDOW_SIZE_MAX);
+        let mut offsets = BoundedDeque::with_capacity(Self::WINDOW_SIZE_MAX);
         offsets.push_back(0);
         Self {
             first_line: 0,
@@ -78,19 +78,14 @@ impl LineWindow {
     }
 
     pub fn push_front(&mut self, offset: usize) {
-        if self.offsets.len() == Self::WINDOW_SIZE_MAX {
-            self.offsets.pop_back();
-        }
         self.offsets.push_front(offset);
         self.first_line -= 1;
     }
 
     pub fn push_back(&mut self, offset: usize) {
-        if self.offsets.len() == Self::WINDOW_SIZE_MAX {
-            self.offsets.pop_front();
+        if self.offsets.push_back(offset).is_some() {
             self.first_line += 1;
         }
-        self.offsets.push_back(offset);
         self.max_index = cmp::max(self.max_index, self.last_index());
     }
 
