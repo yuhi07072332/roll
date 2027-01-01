@@ -1,9 +1,11 @@
+use std::io;
+
 use crate::{
-    input::{Mode, TextInput},
+    input::TextInput,
     search::SearchState,
     terminal::ScreenSize,
     util::Direction,
-    window::{ScrollOp, Window},
+    window::{Motion, Window},
 };
 
 pub struct Pager {
@@ -19,10 +21,16 @@ pub struct Pager {
     should_quit: bool,
 }
 
+pub enum Mode<'a> {
+    Normal,
+    TextInput(&'a mut TextInput),
+    Search,
+}
+
 pub enum PagerAction {
     PagerQuit,
 
-    Scroll(ScrollOp),
+    Scroll(Motion),
 
     EnterTextInput(TextInput),
     ExitTextInput,
@@ -75,10 +83,10 @@ impl Pager {
         }
     }
 
-    pub fn handle_action(&mut self, action: PagerAction) {
+    pub fn handle_action(&mut self, action: PagerAction) -> io::Result<()> {
         match action {
             PagerAction::PagerQuit => self.should_quit = true,
-            PagerAction::Scroll(op) => self.window_mut().scroll(op),
+            PagerAction::Scroll(op) => self.window_mut().on_motion(op)?,
             PagerAction::EnterTextInput(input) => self.text_input = Some(input),
             PagerAction::ExitTextInput => self.text_input = None,
             PagerAction::EnterSearch(dir) => {
@@ -92,5 +100,8 @@ impl Pager {
                 todo!()
             }
         }
+
+        Ok(())
     }
+
 }

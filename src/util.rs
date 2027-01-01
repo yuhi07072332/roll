@@ -1,6 +1,5 @@
 use std::{
-    collections::VecDeque,
-    ops::Deref
+    collections::VecDeque, ops::Deref, range::Range
 };
 
 pub type LineIndex = usize;
@@ -53,15 +52,15 @@ impl<T> BoundedDeque<T> {
         popped
     }
 
-    
+    pub fn clear(&mut self) {
+        self.deque.clear();
+    }
 }
 
 impl<T> Deref for BoundedDeque<T> {
     type Target = VecDeque<T>;
 
-    fn deref(&self) -> &Self::Target {
-        &self.deque
-    }
+    fn deref(&self) -> &Self::Target { &self.deque }
 }
 
 #[cfg(test)]

@@ -176,7 +176,7 @@ fn run_loop(mut pager: Pager, receiver: Receiver<Event>) -> anyhow::Result<()> {
                 if let Some(action) =
                     input::on_user_input_event(ev, pager.mode())
                 {
-                    pager.handle_action(action)
+                    pager.handle_action(action)?
                 }
             }
             Event::BufferEof => {
