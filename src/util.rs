@@ -19,7 +19,7 @@ pub struct BoundedDeque<T> {
 impl<T> BoundedDeque<T> {
     pub fn with_capacity(cap: usize) -> Self {
         Self {
-            deque: VecDeque::new(),
+            deque: VecDeque::with_capacity(cap),
             cap
         }
     }

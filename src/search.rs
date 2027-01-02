@@ -5,7 +5,7 @@ use std::{
     str::Utf8Error,
 };
 
-use crate::buffer::{Buffer, IndexedLine, IndexedLines};
+use crate::buffer::{Buffer};
 
 use regex::{Error as RegexError, Regex};
 
@@ -149,18 +149,18 @@ impl SearchState {
     }
 }
 
-fn search_in<'a>(
-    re: &Regex,
-    lines: IndexedLines<'a>,
-    out: &mut BTreeMap<usize, MatchLine>,
-) -> Result<(), Utf8Error> {
-    for IndexedLine(n, text) in lines {
-        let text = std::str::from_utf8(text.as_ref())?;
-        re.find_iter(text)
-            .for_each(|m| out.entry(n).or_default().push(m.range()));
-    }
-    Ok(())
-}
+// fn search_in<'a>(
+//     re: &Regex,
+//     lines: IndexedLines<'a>,
+//     out: &mut BTreeMap<usize, MatchLine>,
+// ) -> Result<(), Utf8Error> {
+//     for IndexedLine(n, text) in lines {
+//         let text = std::str::from_utf8(text.as_ref())?;
+//         re.find_iter(text)
+//             .for_each(|m| out.entry(n).or_default().push(m.range()));
+//     }
+//     Ok(())
+// }
 
 // A sorted, non-overlapping, merged range set.
 // Ranges are represented as [key, value)

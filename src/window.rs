@@ -4,14 +4,26 @@ use std::{
     cell::{Ref, RefCell, RefMut}, cmp, collections::VecDeque, io, range::Range, rc::Rc,
 };
 
-use crate::{buffer::Buffer, util::{BoundedDeque, Direction, LineIndex}};
+use crate::{buffer::{Buffer, Line}, util::{BoundedDeque, Direction, LineIndex}};
 use render::DisplayLine;
-use line_window::{LineWindow, JumpRequirement};
+
+use CacheIndex::*;
 
 mod render;
-mod line_window;
 
 pub type SharedBuffer = Rc<RefCell<Buffer>>;
+
+pub struct Window {
+    buffer: SharedBuffer,
+    config: WindowConfig,
+    message: String,
+
+    width: usize,
+    height: usize,
+
+    cache: LineCache,
+    cursor: usize,      // index of LineWindow
+}
 
 pub enum LineWrap {
     Disabled,
@@ -23,33 +35,6 @@ pub struct WindowConfig {
     pub wrap: LineWrap,
 }
 
-pub struct Window {
-    buffer: SharedBuffer,
-    config: WindowConfig,
-    message: String,
-
-    width: usize,
-    height: usize,
-
-    first_index: Option<LineIndex>,
-    entries: BoundedDeque<LineEntry>,
-    cursor: usize,      // index of entries
-}
-
-struct LineEntry {
-    offset: usize,
-    rendered: Option<DisplayLine>
-}
-
-impl LineEntry {
-    fn new(offset: usize) -> Self {
-        Self {
-            offset,
-            rendered: None
-        }
-    }
-}
-
 pub enum Motion {
     Up(usize),
     Down(usize),
@@ -57,6 +42,7 @@ pub enum Motion {
     Right(usize),
     PageUp,
     PageDown,
+    Jump(LineIndex),
     JumpLineBegin,
     JumpLineEnd,
     JumpColBegin,
@@ -64,7 +50,6 @@ pub enum Motion {
 }
 
 impl Window {
-    const LINE_CACHE_CAPACITY: usize = 513;
 
     pub fn new(buffer: Buffer, config: WindowConfig) -> Self {
         let buffer = Rc::new(RefCell::new(buffer));
@@ -77,8 +62,7 @@ impl Window {
             width: 0,
             height: 0,
             cursor: 0,
-            first_index: None,
-            entries: BoundedDeque::with_capacity(Self::LINE_CACHE_CAPACITY)
+            cache: LineCache::new(),
         }
     }
 
@@ -90,7 +74,7 @@ impl Window {
     pub fn width(&self) -> usize { self.width }
     pub fn height(&self) -> usize { self.height }
 
-    pub fn visible_lines(&self) -> DisplayLine {
+    pub fn render(&self) -> &[DisplayLine] {
         todo!()
     }
 
@@ -112,6 +96,10 @@ impl Window {
                 todo!()
             }
             Motion::Right(n) => todo!(),
+
+            Motion::Jump(line) => {
+
+            }
 
             Motion::JumpLineBegin => {
 
@@ -140,29 +128,226 @@ impl Window {
         self.buffer.clone()
     }
 
-    fn get_entry(&self, line: LineIndex) -> Option<&LineEntry> {
-        let first = self.first_index?;
-        if line >= first {
-            self.entries.get(line - first)
+    fn scroll_up(&mut self, n: usize) -> io::Result<()> {
+        let buf = self.buffer_cloned();
+        let mut buf = buf.borrow_mut();
+
+        let nlines = n.saturating_sub(self.cursor);
+        let Some(front_offset) = self.cache.front_offset() else {
+            return Ok(());
+        };
+
+        let lines = buf.require_prev_lines(front_offset, nlines)?;
+        let pushed = lines.len();
+
+        for line in lines.rev() {
+            self.cache.push_front(line);
+        }
+
+        self.cursor = self.cursor.saturating_sub(n - pushed);
+
+        Ok(())
+    }
+
+    fn scroll_down(&mut self, n: usize) -> io::Result<()> {
+        let buf = self.buffer_cloned();
+        let mut buf = buf.borrow_mut();
+
+        let nlines = n.saturating_sub(self.cache.len() - self.cursor - 1);
+        let Some(end_offset) = self.cache.end_offset() else {
+            return Ok(());
+        };
+
+        let lines = buf.require_next_lines_inclusive(end_offset, nlines)?;
+        let mut scroll_count = 0usize;
+
+        for line in lines {
+            scroll_count += self.cache.push_back(line) as usize;
+        }
+
+        self.cursor = (self.cursor + n - scroll_count).min(self.cache.len() - 1);
+
+        Ok(())
+    }
+
+    fn jump_to_end(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+    
+    fn jump_to(&mut self, index: LineIndex) -> io::Result<()> {
+        let Some(Range{ start: line_start, end: line_end}) = self.find_line_offset(index)? else {
+            return Ok(());
+        };
+
+        let buf = self.buffer_cloned();
+        let mut buf = buf.borrow_mut();
+
+        let Some(range) = self.cache.range() else {
+            self.cache.reset(Some(index));
+            let lines = buf.require_next_lines_inclusive(line_start, self.height)?;
+            for line in lines {
+                self.cache.push_back(line);
+            }
+            return Ok(())
+        };
+
+        if let Some(cursor) = self.cache.line_index_to_cursor(index) {
+            self.cursor = cursor;
+            return Ok(())
+        }
+
+        
+
+        Ok(())
+    }
+
+    fn find_line_offset(&mut self, line: LineIndex) -> io::Result<Option<Range<usize>>> {
+        let buf = self.buffer_cloned();
+        let mut buf = buf.borrow_mut();
+
+        let Some(range) = self.cache.range() else {
+            return buf.next_nth_line_offset_inclusive(0, line);
+        };
+
+        if range.contains(&line) {
+            return Ok(self.cache.line_offset(Abs(line)))
+        }
+
+        if line < range.start {
+            let front_offset = self.cache.front_offset().unwrap();
+            buf.prev_nth_line_offset(front_offset, range.start - line)
         } else {
-            None
+            let end_offset = self.cache.end_offset().unwrap();
+            buf.next_nth_line_offset_inclusive(end_offset, line - range.end)
+        }
+    }
+}
+
+#[derive(Debug)]
+struct LineEntry {
+    /// Offset of the line start.
+    start_offset: usize,
+    rendered: Option<DisplayLine>
+}
+
+impl LineEntry {
+    fn new(start_offset: usize) -> Self {
+        Self {
+            start_offset,
+            rendered: None
+        }
+    }
+}
+
+/// A bounded cache of consecutive [`LineEntry`]s.
+///
+/// Each [`LineEntry`] stores the offset of the line start and 
+/// an optional [`DisplayLine`].
+///
+/// If `first_index` is `Some`, the absolute line indices are known.
+///
+/// ```text
+/// len: 4  (4 entries)
+/// first_index: 5
+/// 
+/// |----- 5 -----|----- 6 -----|----- 7 -----|----- 8 -----|
+/// ^             ^             ^             ^             ^
+/// entries[0]    entries[1]    entries[2]    entries[3]    end_offset
+///
+/// ```
+#[derive(Debug)]
+struct LineCache {
+    entries: BoundedDeque<LineEntry>,
+    first_index: Option<LineIndex>,
+    end_offset: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum CacheIndex {
+    Abs(LineIndex),
+    Rel(LineIndex),
+}
+
+enum JumpRequirement {
+    FromFront,
+    FromBack,
+    From0
+}
+
+impl LineCache {
+    const CACHE_CAPACITY: usize = 512;
+
+    fn new() -> Self {
+        Self {
+            entries: BoundedDeque::with_capacity(Self::CACHE_CAPACITY),
+            first_index: Some(0),
+            end_offset: 0,
         }
     }
 
-    fn entries_range(&self) -> Option<Range<usize>> {
+    fn len(&self) -> usize { self.entries.len() }
+    fn is_empty(&self) -> bool { self.entries.is_empty() }
+
+    fn front_offset(&self) -> Option<usize> {
+        self.entries.front().map(|e| e.start_offset)
+    }
+
+    fn end_offset(&self) -> Option<usize> { 
+        (!self.is_empty()).then_some(self.end_offset)
+    }
+
+    fn get(&self, index: CacheIndex) -> Option<&LineEntry> {
+        self.entries.get(self.to_rel(index)?)
+    }
+
+    fn line_start(&self, index: CacheIndex) -> Option<usize> {
+        self.get(index).map(|e| e.start_offset )
+    }
+
+    fn line_end(&self, index: CacheIndex) -> Option<usize> {
+        Some(match self.to_rel(index)? {
+            n if n == self.len() - 1 => self.end_offset,
+            n => self.entries[n + 1].start_offset
+        })
+    }
+
+    fn line_offset(&self, index: CacheIndex) -> Option<Range<usize>> {
+        self.line_start(index)
+            .zip(self.line_end(index))
+            .map(|(start, end)| Range::from(start..end))
+    }
+
+    fn range(&self) -> Option<Range<LineIndex>> {
         self.first_index.map(|first| Range::from(
-            first..(first + self.entries.len()).saturating_sub(1)
+            first..first + self.len()
         ))
     }
 
-    fn line_index_to_cursor(&self, line: LineIndex) -> Option<usize> {
-        self.entries_range()
-            .filter(|r| r.contains(&line))
-            .map(|r| line - r.start)
+    fn line_index_to_cursor(&self, index: LineIndex) -> Option<usize> {
+        self.range()
+            .filter(|r| r.contains(&index))
+            .map(|r| index - r.start)
     }
 
-    fn push_back(&mut self, offset: usize) -> bool {
-        if self.entries.push_back(LineEntry::new(offset)).is_some() {
+    fn reset(&mut self, first_index: Option<usize>) {
+        self.entries.clear();
+        self.first_index = first_index;
+        self.end_offset = 0;
+    }
+
+    fn push_back(&mut self, line: Line<'_>) -> bool {
+        let (Range { start, end }, _) = line;
+
+        if !self.is_empty() {
+            assert_eq!(
+                start, self.end_offset,
+                "LineCache::push_back(): expected a line starts with {}, got {start}",
+                self.end_offset
+            );
+        }
+
+        self.end_offset = end;
+        if self.entries.push_back(LineEntry::new(start)).is_some() {
             if let Some(first) = &mut self.first_index {
                 *first += 1;
             }
@@ -172,107 +357,40 @@ impl Window {
         }
     }
 
-    fn push_front(&mut self, offset: usize) -> bool {
+    fn push_front(&mut self, line: Line<'_>) -> bool {
+        let (Range { start, end}, _) = line;
+
+        if let Some(front_off) = self.entries.get(0).map(|e| e.start_offset) {
+            assert_eq!(
+                end, front_off,
+                "LineCache::push_front(): expected a line ends with {front_off}, got {end}"
+            );
+        }
+
         if let Some(first) = &mut self.first_index {
             *first -= 1;
         }
-        self.entries.push_front(LineEntry::new(offset)).is_some()
-    }
-
-    fn reset_from_start(&mut self, line: LineIndex) {
-        self.entries.clear();
-        self.first_index = Some(line);
-        self.push_back(line);
-    }
-
-    fn scroll_up(&mut self, n: usize) -> io::Result<()> {
-        debug_assert!(!self.entries.is_empty());
-
-        let buf = self.buffer_cloned();
-        let mut buf = buf.borrow_mut();
-
-        let nlines = n.saturating_sub(self.cursor);
-        let front_offset = self.entries.front().unwrap().offset;
-
-        let lines = buf.require_prev_lines(front_offset, nlines)?;
-        let pushed = lines.len();
-
-        for (off, _text) in lines {
-            self.push_front(off);
-            //TODO: render text
-        }
-
-        self.cursor = self.cursor.saturating_sub(n - pushed);
-
-        Ok(())
-    }
-
-    fn scroll_down(&mut self, n: usize) -> io::Result<()> {
-        debug_assert!(!self.entries.is_empty());
-
-        let buf = self.buffer_cloned();
-        let mut buf = buf.borrow_mut();
-
-        let nlines = n.saturating_sub(self.entries.len() - self.cursor - 1);
-        let back_offset = self.entries.back().unwrap().offset;
-
-        let lines = buf.require_next_lines_inclusive(back_offset, nlines)?;
-        let mut scroll_count = 0usize;
-
-        for (off, _text) in lines {
-            scroll_count += self.push_back(off) as usize;
-            //TODO: render text
-        }
-
-        self.cursor = (self.cursor + n - scroll_count).min(self.entries.len() - 1);
-
-        Ok(())
-    }
-
-    fn jump_to_end(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-    
-    fn jump_to(&mut self, line: LineIndex) -> io::Result<()> {
-        let Some((line_start, line_end)) = self.find_line_offset(line)? else {
-            return Ok(());
-        };
-
-        let buf = self.buffer_cloned();
-        let mut buf = buf.borrow_mut();
-
-        let Some(Range { start , end }) = self.entries_range() else {
-            self.reset_from_start(line);
-            let lines = buf.require_next_lines_inclusive(line_start, self.height)?;
-            for (off, _text) in lines {
-                self.push_back(off);
-                // TODO: render text
-            }
-            return Ok(())
-        };
-
-        // TODO: 
-
-        Ok(())
-    }
-
-    fn find_line_offset(&mut self, line: LineIndex) -> io::Result<Option<(usize, usize)>> {
-        let buf = self.buffer_cloned();
-        let mut buf = buf.borrow_mut();
-
-        let Some(first) = self.first_index else {
-            return Ok(buf.next_nth_line_offset(0, line)?);
-        };
-
-        let last = first + self.entries.len().saturating_sub(2);
-        if line < first {
-            buf.prev_nth_line_offset(first, first - line)
-        } else if line >= last {
-            buf.next_nth_line_offset(last, line - last)
+        if let Some(popped) = self.entries.push_front(LineEntry::new(start)) {
+            self.end_offset = popped.start_offset;
+            true
         } else {
-            Ok(self.get_entry(line).map(|e| e.offset)
-                .zip(self.get_entry(line + 1).map(|e| e.offset)))
+            false
+        }
+    }
+
+    fn to_rel(&self, index: CacheIndex) -> Option<LineIndex> {
+        match index {
+            Rel(index) => Some(index),
+            Abs(index) => {
+                self.first_index
+                    .filter(|&first| index >= first)
+                    .map(|first| index - first)
+            }
         }
     }
 }
 
+#[cfg(test)]
+mod tests {
+    
+}

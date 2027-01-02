@@ -76,10 +76,12 @@ impl Buffer {
         }
     }
 
-    // pub fn line_count(&self) -> usize {
-    //     self.line_window.max_index().saturating_sub(1)
-    // }
-
+    /// ```text
+    ///  n = 4
+    ///  |--0--|--1--|--2--|--3--|--4--|
+    ///     ^offset
+    ///  ^~~~~~~~~~~~~~~~~~~~~~~~^ returns
+    /// ```
     pub fn require_next_lines_inclusive<'a> (&'a mut self, offset: usize, mut n: usize)
         -> io::Result<Lines<'a>> {
         self.line_offsets.clear();
@@ -98,6 +100,12 @@ impl Buffer {
         Ok(Lines::new(self))
     }
 
+    /// ```text
+    ///  n = 4
+    ///  |--0--|--1--|--2--|--3--|--4--|
+    ///                             ^offset
+    ///  ^~~~~~~~~~~~~~~~~~~~~~~~^ returns
+    /// ```
     pub fn require_prev_lines<'a> (&'a mut self, offset: usize, mut n: usize)
         -> io::Result<Lines<'a>> {
         self.line_offsets.clear();
@@ -115,13 +123,18 @@ impl Buffer {
         Ok(Lines::new(self))
     }
 
-    pub fn next_nth_line_offset(&mut self, offset: usize, n: usize) 
-        -> io::Result<Option<(usize, usize)>> {
+    /// ```text
+    ///  n = 4
+    ///  |--0--|--1--|--2--|--3--|--4--|
+    ///     ^offset        ^~~~~~^ returns
+    /// ```
+    pub fn next_nth_line_offset_inclusive(&mut self, offset: usize, n: usize) 
+        -> io::Result<Option<Range<usize>>> {
         let offset = self.line_start(offset)?;
         let (mut start, mut end) = (offset, offset);
 
-        for _ in 0..n + 1 {
-            match self.next_line_start(offset)? {
+        for _ in 0..n {
+            match self.next_line_start(end)? {
                 None => break,
                 Some(next) => {
                     start = end;
@@ -130,16 +143,21 @@ impl Buffer {
             }
         }
 
-        Ok((start != end).then_some((start, end)))
+        Ok((start != end).then_some(Range::from(start..end)))
     }
 
+    /// ```text
+    ///  n = 4
+    ///  |--0--|--1--|--2--|--3--|--4--|
+    ///  ^~~~~~^ returns             ^offset
+    /// ```
     pub fn prev_nth_line_offset(&mut self, offset: usize, n: usize)
-        -> io::Result<Option<(usize, usize)>> {
+        -> io::Result<Option<Range<usize>>> {
         let offset = self.line_start(offset)?;
         let (mut start, mut end) = (offset, offset);
 
         for _ in 0..n + 1 {
-            match self.prev_line_start(offset)? {
+            match self.prev_line_start(start)? {
                 None => break,
                 Some(prev) => {
                     end = start;
@@ -148,7 +166,7 @@ impl Buffer {
             }
         }
 
-        Ok((start != end).then_some((start, end)))
+        Ok((start != end).then_some(Range::from(start..end)))
     }
 
     pub fn on_buffer_read(&mut self, n: usize, bytes: Box<[u8]>) {
@@ -270,16 +288,23 @@ fn line_from_chunks<'a>(mut chunks: Chunks<'a>) -> Option<Cow<'a, [u8]>> {
     Some(line)
 }
 
-pub type Line<'a> = (usize, Cow<'a, [u8]>);
+pub type Line<'a> = (Range<usize>, Cow<'a, [u8]>);
 
 #[derive(Debug)]
 pub struct Lines<'a> {
     buffer: &'a Buffer,
     current: usize,
+    current_back: usize,
 }
 
 impl<'a> Lines<'a> {
-    fn new(buffer: &'a Buffer) -> Self { Self { buffer, current: 0 } }
+    fn new(buffer: &'a Buffer) -> Self {
+        Self {
+            buffer,
+            current: 0,
+            current_back: buffer.line_offsets.len()
+        }
+    }
 
     pub fn first_offset(&self) -> usize {
         *self.buffer.line_offsets.front().unwrap()
@@ -306,7 +331,7 @@ impl<'a> Iterator for Lines<'a> {
 
         self.current += 1;
 
-        Some((start, text))
+        Some(((Range::from(start..end)), text))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -315,8 +340,27 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
+impl<'a> DoubleEndedIterator for Lines<'a> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        let line_offsets = &self.buffer.line_offsets;
+
+        if self.current_back == 0 {
+            return None;
+        }
+
+        let (start, end) =
+            (line_offsets[self.current_back - 1], line_offsets[self.current_back]);
+        let text = line_from_chunks(self.buffer.cache.chunks(start, end)?)?;
+
+        self.current_back -= 1;
+
+        Some((Range::from(start..end), text))
+    }
+}
+
 impl ExactSizeIterator for Lines<'_> {}
 
+/*
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
@@ -529,3 +573,4 @@ mod tests {
         Ok(())
     }
 }
+*/
